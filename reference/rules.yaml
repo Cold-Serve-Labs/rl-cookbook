@@ -1,0 +1,856 @@
+# Canonical Atomic Rule Cards for RL Cookbook v2 (Single Source of Truth)
+# Every rule carries 4 orthogonal axes: tier x arch x (obj, stage) x (basis -> confidence)
+
+- id: RLC-001
+  title: Gate modality with failure taxonomy and E0 runtime retries before weight training
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR, SFT, SERVE]
+  stage: [PREFLIGHT, EVAL]
+  basis: MEASURED
+  confidence: HIGH
+  action: Inspect raw failing base rollouts first; if >50% of errors are 1-line syntax, compiler, or arithmetic slips and pass@8 is high, deploy E0 compile-feedback retries or typed domain calculators before running RL.
+  applies_when: Before provisioning GPU compute for any post-training job.
+  wrong_if: Residual failures are conceptual or multi-step reasoning walls with base pass@8 below 50%.
+  check: manual-audit
+  rubric: Sample failing base rollouts via scripts/inspect_run.py -k, classify failure taxonomy, and evaluate E0 compile/tool retries before provisioning GPU RL.
+  evidence: [FACT-MODALITY-RUNTIME-01, FACT-MODALITY-RETRY-FMT, FACT-MODALITY-TYPED-TOOL]
+
+- id: RLC-002
+  title: Enforce single narrow capability scope and base Pass@1 learnability band
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR, MULTITURN]
+  stage: [PREFLIGHT, DATA]
+  basis: MEASURED
+  confidence: HIGH
+  action: Target one tightly bounded capability per RLVR run with suite base Pass@1 in 20-75%; route <20% base to E1 SFT/OPD/SDFT warmup and >75% base with high pass@8 to E0 runtime verification.
+  applies_when: Selecting tasks and deciding between E0, E1, and E2.
+  wrong_if: Dense, non-hackable partial rewards provide smooth gradient signal below 20% Pass@1.
+  check: manual-audit
+  rubric: Confirm task pool belongs to one capability family and base Pass@1 sits in 20-75% (or documented E1 warmup / E0 runtime path).
+  evidence: [FACT-MODALITY-RUNTIME-01, FACT-EVAL-MDE-POWER]
+
+- id: RLC-003
+  title: Screen candidate RL prompts with 8-sample solve counts (s/8), never 4 samples
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR, MULTITURN]
+  stage: [DATA, PREFLIGHT]
+  basis: DERIVED
+  confidence: HIGH
+  action: Screen candidate RL prompts using 8 samples per prompt (empirical solve count s/8, mean@8) and keep the non-zero-variance 1-7/8 band (core 2-6/8), dropping 0/8 walls and saturated 8/8 binary ceilings.
+  applies_when: Filtering prompt pools for GRPO or multi-turn RLVR.
+  wrong_if: Deterministic or continuous rewards where single-sample variance is already well-measured.
+  check: manual-audit
+  rubric: Confirm prompt screening ran K=8 rollouts per prompt and filtered the pool to the 1-7/8 (core 2-6/8) empirical solve band.
+  evidence: [FACT-EVAL-SCREEN-8]
+
+- id: RLC-004
+  title: Power held-out evaluations to clear MDE and separate selection from report splits
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [EVAL, RLVR, SFT, DPO]
+  stage: [EVAL, PREFLIGHT]
+  basis: DERIVED
+  confidence: HIGH
+  action: Compute paired-bootstrap 95% CI half-width (1.96*SE) and 80%-power MDE (2.80*SE) before launching (n>=60 minimum, n>=120-150 at K>=8-16 to reach ~5.8-7.7 pp MDE under mid-band variance); use paired non-inferiority floors and keep checkpoint-selection splits separate from final-report splits.
+  applies_when: Designing or interpreting any model comparison or promotion gate.
+  wrong_if: Expected effect size exceeds 20 pp with zero inter-task variance.
+  check: manual-audit
+  rubric: Verify paired-bootstrap 95% CI and 80%-power MDE are computed (n>=60 minimum), selection and report splits are disjoint, and report JSON passes scripts/verify_pipeline.py:check_eval_report_schema.
+  evidence: [FACT-EVAL-MDE-POWER]
+
+- id: RLC-005
+  title: Run a 30-task pre-GPU teacher dominance and length gate before distillation
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [DISTILL, SFT]
+  stage: [PREFLIGHT, DATA]
+  basis: MEASURED
+  confidence: HIGH
+  action: Before renting GPUs for teacher distillation, evaluate 30 hard verifiable tasks under the student tokenizer and target max_seq_len; proceed only if >=20% (6/30) yield clean in-budget teacher-only solves over student pass@4.
+  applies_when: Selecting a frontier or larger sibling teacher for offline SFT or OPD.
+  wrong_if: Student base solve rate is verified near 0% and teacher median length is <50% of max_seq_len.
+  check: manual-audit
+  rubric: Verify 30-task pilot log shows teacher completion rate inside max_seq_len and >=6/30 net teacher-only wins over student pass@4.
+  evidence: [FACT-TEACHER-DOMINANCE]
+
+- id: RLC-006
+  title: Run a target-engine precision morphology pilot before building loop tooling
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [SERVE, EVAL, DPO]
+  stage: [PREFLIGHT, EVAL]
+  basis: MEASURED
+  confidence: MEDIUM
+  action: Run a 10-call morphology pilot on the exact target inference engine and quantization before designing loop detectors or mining anti-loop pairs; separate BF16/FP8 rumination from 4-bit verbatim copying.
+  applies_when: Diagnosing or training against repetition loops or non-termination.
+  wrong_if: Training and production serving run on the exact same engine and numeric precision.
+  check: manual-audit
+  rubric: Run a 10-call pilot on the exact target serving engine and quantization, inspect decoded outputs via scripts/inspect_run.py -k, and distinguish rumination from verbatim loops.
+  evidence: [FACT-MORPHOLOGY-BF16-VS-W4]
+
+- id: RLC-007
+  title: Enforce validity-first per-slice eval hygiene, frozen grader SHA, and zero train-eval overlap
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [EVAL]
+  stage: [EVAL, PREFLIGHT]
+  basis: MEASURED
+  confidence: HARD_ASSERT
+  action: Hard-mark stop_reason!=stop or empty/short outputs invalid before scoring, verify identical grader_sha across arms, assert zero 13-gram train-eval overlap with non-empty leak files, and report per-slice breakdowns alongside aggregates.
+  applies_when: Every automated or LLM-judged evaluation run.
+  wrong_if: Never waive validity gating or train-eval isolation.
+  check: scripts/rl_runtime_guard.py:check_eval_harness
+  evidence: [FACT-DETECTOR-COLLAPSE, FACT-EVAL-MDE-POWER]
+
+- id: RLC-010
+  title: Normalize gradient accumulation by global active tokens, never microbatch means
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [SFT, DISTILL]
+  stage: [TRAIN, PREFLIGHT]
+  basis: DERIVED
+  confidence: HARD_ASSERT
+  action: Accumulate summed token cross-entropy losses across all gradient accumulation microbatches and divide by total active (label!=-100) tokens across the effective batch (num_items_in_batch).
+  applies_when: Any SFT or distillation training with variable sequence lengths and grad_accum > 1.
+  wrong_if: Every microbatch has strictly identical active token count.
+  check: scripts/verify_pipeline.py:check_grad_accum_length_invariance
+  evidence: [FACT-SFT-GA-LENGTH-BIAS]
+
+- id: RLC-011
+  title: Account for replay share by active token mass, never by example row ratio
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [SFT, DISTILL]
+  stage: [DATA, TRAIN]
+  basis: MEASURED
+  confidence: HARD_ASSERT
+  action: Stratify batches and scale replay token weights (capped <=10x, normalized to constant weight sum) so general replay carries its target share (20-40%) of active supervised token mass rather than row count.
+  applies_when: Mixing long domain completions with shorter general replay examples.
+  wrong_if: Domain and replay completions have matched token length distributions within +/-10%.
+  check: scripts/verify_pipeline.py:check_replay_token_mass
+  evidence: [FACT-SFT-REPLAY-DILUTION]
+
+- id: RLC-012
+  title: Replace zero-CE self-replay with explicit forward ref_kl anchored to unmodified base
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [SFT, DISTILL]
+  stage: [TRAIN]
+  basis: MEASURED
+  confidence: HIGH
+  action: When self-replay base CE sits near zero (<0.01), replace raw self-replay CE with explicit forward ref_kl D_KL(P_base || P_theta) at lambda_kl 0.05-0.15 plus >=1% background data anchored strictly to the unmodified base policy.
+  applies_when: Preventing catastrophic forgetting when base model already predicts its own self-replay with near-zero CE.
+  wrong_if: Replay set consists of external high-entropy data whose base CE matches domain target CE.
+  check: manual-audit
+  rubric: Confirm base self-replay CE is audited; if < 0.01, verify trainer computes explicit forward D_KL(P_base || P_theta) at lambda_kl in [0.05, 0.15] anchored to unmodified base weights.
+  evidence: [FACT-SFT-REPLAY-DILUTION]
+
+- id: RLC-013
+  title: Prefer on-policy OPD/SDFT or DFT over vanilla off-policy CE on reasoning models
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [SFT, DISTILL]
+  stage: [TRAIN]
+  basis: MEASURED
+  confidence: HIGH
+  action: Use on-policy OPD (exact tokenizer match, T=1.0, top_p=1.0, G=2, <=15k steps) or SDFT for rule/fact injection on capable reasoning models; when offline SFT is required, pilot DFT stop-gradient p_t reweighting against CE+ref_kl.
+  applies_when: Base reasoning model already solves tasks within pass@k and off-policy teacher imitation risks overwriting native verification.
+  wrong_if: Cold-start injection of brand-new special tokens or dramatic stylistic persona shift outside student support (use context-distilled SFT + ref_kl).
+  check: manual-audit
+  rubric: Confirm objective selection matches base pass@k support, exact tokenizer identity for OPD, and avoids naked DFT on unseen special tokens.
+  evidence: [FACT-SFT-OFFPOLICY-SHOCK, FACT-DFT-REWEIGHT, FACT-SDFT-VS-FACTSFT]
+
+- id: RLC-014
+  title: Use 34-bin masked-teacher sparse KL with log-survival forbidden penalty
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [DISTILL]
+  stage: [TRAIN]
+  basis: DERIVED
+  confidence: HARD_ASSERT
+  action: Exclude both top-K and forbidden tokens F from the student tail logsumexp bin (creating a dedicated forbidden bin with target 0) and add -lambda_forb * log(1 - q(F)) so forbidden logits receive strictly positive push-down gradient +lambda_forb * q_v.
+  applies_when: Sparse top-K logit distillation with an explicit forbidden-token mask F.
+  wrong_if: Full dense vocabulary teacher logits are distilled without sparse top-K truncation or token masking.
+  check: scripts/rl_runtime_guard.py:check_advantage_and_replay
+  evidence: [FACT-SPARSE-KL-34BIN, FACT-MULTILINGUAL-KL-EVAL]
+
+- id: RLC-015
+  title: Drop oversized SFT traces and never supervise empty or foreign boilerplate thinking
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [SFT, DISTILL]
+  stage: [DATA, PREFLIGHT]
+  basis: MEASURED
+  confidence: DIRECTIONAL
+  action: Audit tokenized lengths under the exact target tokenizer, drop (never mid-truncate) rows exceeding max_seq_len, assert 100% unmasked EOS and finish_reason==stop, and never supervise empty or foreign-cadence <think> spans.
+  applies_when: Preparing SFT or distillation training corpora for reasoning models.
+  wrong_if: Target model has no thinking channel and task explicitly trains continuation of truncated text.
+  check: scripts/rl_runtime_guard.py:check_batch_masks
+  evidence: [FACT-EMPTY-THINK-COLLAPSE, FACT-DOMAIN-SFT-CLEANROOM]
+
+- id: RLC-016
+  title: Strip meta-instructions from context cards and gate bootstrapped traces for attribution leaks
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [DISTILL, SFT, RLVR]
+  stage: [DATA]
+  basis: MEASURED
+  confidence: HIGH
+  action: Strip numbering, titles, and negative pink-elephant instructions from in-context teacher cards into plain technical bullets; for cold-start wall-breaking, use lexicon-locked prefixes with loss_mask=0 and a 100% CoT attribution-leak gate.
+  applies_when: Running SDFT or hint-bootstrapped trace generation on reasoning models.
+  wrong_if: Model has no explicit reasoning trace channel.
+  check: manual-audit
+  rubric: Confirm context cards contain zero numbered headers or negative meta-instructions and 0% of sampled CoT traces reference hints or references.
+  evidence: [FACT-SDFT-ATTR-LEAKS, FACT-POS-SURPRISE-SFT]
+
+- id: RLC-017
+  title: Decode with skip_special_tokens=False and avoid PEFT modules_to_save embedding untying
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [SFT, SERVE, EVAL]
+  stage: [DATA, SERVE, TRAIN]
+  basis: MEASURED
+  confidence: DIRECTIONAL
+  action: Set skip_special_tokens=False whenever decoding models with special thinking or XML tool tags; avoid passing tied embed_tokens/lm_head to PEFT modules_to_save (use trainable_token_indices or isolated low-LR lm_head LoRA).
+  applies_when: Decoding reasoning/tool-calling models or extending embeddings/lm_head with PEFT.
+  wrong_if: Model tokenizer defines zero special control tags in assistant completions and embeddings are explicitly untied.
+  check: scripts/rl_runtime_guard.py:check_batch_masks
+  evidence: [FACT-DOMAIN-SFT-CLEANROOM]
+
+- id: RLC-020
+  title: Use length-normalized reference-anchored DPO (LN-DPO) instead of sum-logprob DPO
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [DPO]
+  stage: [TRAIN]
+  basis: DERIVED
+  confidence: HIGH
+  action: Compute DPO margin on mean per-token logprob ratios beta * (dc/L_c - dr/L_r) with beta in 2.0-10.0 to prevent early sigmoid saturation and keep rejected gradients at the same 1/L scale as replay.
+  applies_when: Preference optimization on multi-sentence or long-form completions (>20 tokens).
+  wrong_if: Single-token final-logit preference optimization (FTPO) where L_c = L_r = 1.
+  check: manual-audit
+  rubric: Inspect DPO loss implementation to confirm per-token length normalization (dc/L_c - dr/L_r) with beta in [2.0, 10.0] rather than unnormalized sum-logprob DPO.
+  evidence: [FACT-DPO-LNDPO-SATURATION]
+
+- id: RLC-021
+  title: Enforce prompt-anchored shifted DPO masking and symmetric trailing EOS zeroing
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [DPO]
+  stage: [DATA, PREFLIGHT, TRAIN]
+  basis: DERIVED
+  confidence: HARD_ASSERT
+  action: Anchor completion masks strictly at shifted index len(prompt_ids)-1 (zeroing prompt and excluded <think>/prefix spans) and symmetrically zero trailing EOS/turn-boundary tokens on both chosen and rejected DPO terms.
+  applies_when: All DPO, LN-DPO, and span-weighted preference training runs.
+  wrong_if: Choosing to supervise EOS strictly inside an explicit separate chosen-only NLL/RPO anchor term.
+  check: scripts/verify_pipeline.py:check_dpo_prompt_anchored_mask
+  evidence: [FACT-DPO-SPAN-VS-MIXED]
+
+- id: RLC-022
+  title: Build context-distilled on-policy pairs with 0.92-0.96x anti-bloat length ratios
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [DPO]
+  stage: [DATA]
+  basis: MEASURED
+  confidence: HIGH
+  action: Generate chosen under a concise system prompt and rejected unprompted from the same base, strip the system prompt at pairing time, constrain chosen/rejected length ratio to 0.92-0.96x, and include formatting/multi-turn preservation pairs.
+  applies_when: Style or voice DPO where Base-vs-Base unprompted draws have weak contrast.
+  wrong_if: Unprompted Base draws already provide >3x target contrast or task intentionally increases output length.
+  check: manual-audit
+  rubric: Verify system prompt is stripped from paired training rows, chosen/rejected length ratio lies in [0.92, 0.96], and formatting/multi-turn preservation pairs are included.
+  evidence: [FACT-DPO-CONTEXT-DISTILL, FACT-DPO-LENGTH-RATIO]
+
+- id: RLC-023
+  title: Use decoupled surgical span-weighted DPO for localized tells; never mix with 4096t anti-loop batches
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [DPO]
+  stage: [DATA, TRAIN]
+  basis: MEASURED
+  confidence: HIGH
+  action: Concentrate rejected weights (e.g., tell_w=6.0 vs base_w=1.0 or 0.0) on localized tell spans via build_span_dpo_weights, and run short span-polish and long-form anti-loop DPO in strictly separate stages to prevent ~100x gradient dilution.
+  applies_when: Suppressing localized 1-5 token style tells or pivot phrases without degrading fluent surrounding text.
+  wrong_if: Target preference difference is global across every token in the response.
+  check: scripts/verify_pipeline.py:check_dpo_prompt_anchored_mask
+  evidence: [FACT-DPO-SPAN-VS-MIXED]
+
+- id: RLC-024
+  title: Pair lm_head FTPO with exact log-Z cancellation and Adam(eps=1e-4)
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [FTPO, DPO]
+  stage: [TRAIN]
+  basis: MEASURED
+  confidence: HIGH
+  action: Train lm_head FTPO using exact log-Z-cancelling relative margins and Adam(eps=1e-4) to suppress BF16 log_softmax rounding dust; target only whole-word single tokens (<=0.1% corpus frequency) and stop within val_dr in [-3.0, -1.2].
+  applies_when: Adapting lm_head weights via FTPO or isolated vocabulary LoRA under BF16 forward passes.
+  wrong_if: Training runs in pure FP32 end-to-end with verified off-target row energy <1%.
+  check: manual-audit
+  rubric: Confirm exact log-Z cancellation in loss code, Adam(eps=1e-4) on lm_head parameter group, whole-word token filter (<=0.1% freq), and KILL-LMHEAD-SPILLOVER offtarget_vocab_energy <= 0.01.
+  evidence: [FACT-FTPO-ADAM-EPS]
+
+- id: RLC-025
+  title: Mine long-form 4096t anti-loop pairs at T=0.80 and T=0.50 and protect polish 50/50
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [DPO, EVAL]
+  stage: [DATA, TRAIN, EVAL]
+  basis: MEASURED
+  confidence: HIGH
+  action: Gate long-form prose on 3-seed 4096-token stress tests; mine on-policy loop pairs at T=0.80 and T=0.50 (never only T=1.0), and protect subsequent gentle register polish with 50/50 pure 4096t anti-loop pairs (avoiding >3 stacked passes).
+  applies_when: Aligning long-form creative writing or prose models susceptible to low-entropy repetition attractors.
+  wrong_if: Deployment strictly caps generation below 512 tokens with zero observed 4096t loops at T=0.50.
+  check: manual-audit
+  rubric: Confirm 3-seed 4096t stress tests ran at T=0.80 and T=0.50, anti-loop pairs were mined at those temperatures, and subsequent polish stages include 50/50 pure 4096t anti-loop protection.
+  evidence: [FACT-ANTILOOP-TEMP-MINING]
+
+- id: RLC-026
+  title: Never optimize raw AI detectors; use cross-family blind judging within matched batches
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [DPO, EVAL]
+  stage: [EVAL, DATA]
+  basis: PILOT
+  confidence: DIRECTIONAL
+  action: Do not use raw AI-detector probabilities as an RL/DPO reward; curate preferences with a calibrated taste judge, verify with an independent held-out model family in 4-way blind lineups, and compare comparative rubric scores only within identical judging batches.
+  applies_when: Evaluating or curating prose, voice, and anti-slop adapters.
+  wrong_if: Objective is strictly verifiable code/math execution where deterministic oracles replace LLM judges.
+  check: manual-audit
+  rubric: Confirm no raw AI-detector score enters the training reward, held-out blind evaluation uses an independent model family, and comparative scores come from matched batches.
+  evidence: [FACT-DETECTOR-COLLAPSE]
+
+- id: RLC-027
+  title: Prevent <think> verbatim-copy leakage in DPO via shared-think ref_r_mean bounds
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [DPO]
+  stage: [DATA]
+  basis: MEASURED
+  confidence: HIGH
+  action: Remove rigid word-count prompts that trigger full-drafting inside <think>, generate neutral plan-only shared_think (0 6-gram overlap with chosen), and hard-gate rejected mean reference logprob in [-2.0, -0.15].
+  applies_when: Training answer-only DPO on reasoning models that emit a <think> prefix before answers.
+  wrong_if: Model operates without a thinking channel or trains jointly on non-shared reasoning traces.
+  check: manual-audit
+  rubric: Verify shared_think has zero 6-gram overlap with chosen answers, rigid word-count triggers are removed, and rejected ref_r_mean lies in [-2.0, -0.15].
+  evidence: [FACT-DPO-CONTEXT-DISTILL]
+
+- id: RLC-030
+  title: Use batch token-mean or constant-normalized Dr. GRPO; never sum raw PPO or divide advantages by 4096
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR, MULTITURN]
+  stage: [TRAIN]
+  basis: DERIVED
+  confidence: MEDIUM
+  action: Normalize policy-gradient loss by total active batch tokens or constant ref_tok = len(datums) * L_ref (dropping 1/|o_i| and group std division); never sum raw variable-length PPO losses or divide per-token advantages by 4096 under Adam(eps=1e-8).
+  applies_when: All GRPO, Dr. GRPO, DAPO, and GSPO RLVR training loops.
+  wrong_if: All rollouts have identical fixed sequence length and gradients are independently normalized.
+  check: scripts/rl_runtime_guard.py:check_advantage_and_replay
+  evidence: [FACT-SFT-GA-LENGTH-BIAS, FACT-RLVR-TRUNC-DAMPING]
+
+- id: RLC-031
+  title: Enforce zero truncation gradient damping (long truncated grad norm >= short failure)
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR, MULTITURN]
+  stage: [PREFLIGHT, TRAIN]
+  basis: MEASURED
+  confidence: HARD_ASSERT
+  action: Set trunc = loop = fail = 0.0 with zero truncation gradient damping, and unit-test before launch that a 16k truncated rollout receives greater or equal negative gradient norm than a 2k failure.
+  applies_when: Any RLVR loop with variable-length rollouts and hard max_tokens caps.
+  wrong_if: Overlong cutoffs are provably >90% going_right budget shortfalls (fix by raising max_tokens, not damping gradients).
+  check: scripts/verify_pipeline.py:check_truncation_grad_mass
+  evidence: [FACT-RLVR-TRUNC-DAMPING]
+
+- id: RLC-032
+  title: Bound sloppy-pass credit by r_slop <= 1/(G-1) and clamp zero-clean groups
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR]
+  stage: [PREFLIGHT, TRAIN]
+  basis: DERIVED
+  confidence: HARD_ASSERT
+  action: With r_clean=1.0 and r_fail=0.0 across group size G, enforce r_slop <= 1/(G-1) and clamp A_slop <= 0 whenever n_clean==0; verify all 3^G outcomes before launch and audit anti-slop precision >= 0.90 on student passes.
+  applies_when: Any GRPO/RLVR reward shaping that awards partial credit to sloppy or shortcut passes.
+  wrong_if: Strictly binary 0/1 verification with no partial sloppy tier.
+  check: scripts/verify_pipeline.py:check_grpo_advantage_signs
+  evidence: [FACT-RLVR-SLOP-BOUND]
+
+- id: RLC-033
+  title: Keep compile-only partial credit below p/(1-q) (default 0.0) and filter zero-variance groups
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR]
+  stage: [PREFLIGHT, TRAIN]
+  basis: DERIVED
+  confidence: HARD_ASSERT
+  action: Enforce compile_partial c < p/(1-q) (default c=0.0) so genuine solving strictly dominates empty stubs; apply dynamic sampling to drop zero-variance groups (max(r)-min(r) < 0.05) while keeping G/G-passing groups that carry graded anti-slop contrast.
+  applies_when: Code-execution RLVR with compilation checks or graded anti-slop rewards.
+  wrong_if: Task verifier guarantees zero compiling stub can pass syntax/structure filters (c still bounded by EV math).
+  check: scripts/verify_pipeline.py:check_compile_stub_ev
+  evidence: [FACT-RLVR-SLOP-BOUND]
+
+- id: RLC-034
+  title: Ban global <think> length taxes; derive length caps from empirical Base p95 and p99*1.25
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR, MULTITURN]
+  stage: [PREFLIGHT, TRAIN]
+  basis: MEASURED
+  confidence: HIGH
+  action: Set global per-token thinking length tax to 0.0; place soft overlong buffer start at empirical Base correct p95 (snapped to 64/256 multiples) and set hard max_tokens >= ceil_to_4k(p99 * 1.25), noting right-censoring when base truncation is high.
+  applies_when: Configuring max_tokens and overlong shaping for reasoning-model RLVR.
+  wrong_if: Dedicated reasoning-efficiency run using verified anti-shortcut pairs or asymmetric wrong-only rewards (RLC-036).
+  check: manual-audit
+  rubric: Confirm global_think_length_tax==0.0 in config, soft overlong buffer starts at empirical Base correct p95, and max_tokens >= ceil_to_4k(p99 * 1.25).
+  evidence: [FACT-RLVR-GLOBAL-TAX-COLLAPSE]
+
+- id: RLC-035
+  title: Classify every failed length cutoff via 4-way deterministic triage before tuning rewards
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR, MULTITURN, EVAL]
+  stage: [DEBUG, EVAL, TRAIN]
+  basis: MEASURED
+  confidence: HIGH
+  action: Deterministically classify every failed finish_reason==length rollout into going_right, loop, wrong_direction, or unclear; raise max_tokens for going_right, penalize loop hard, and fix knowledge/E1 gaps for wrong_direction.
+  applies_when: Cutoffs exceed baseline or before adjusting max_tokens or overlong shaping.
+  wrong_if: Zero rollouts terminate with finish_reason==length.
+  check: manual-audit
+  rubric: Sample length-truncated rollouts via scripts/inspect_run.py -k --tail and record deterministic 4-way counts (going_right, loop, wrong_direction, unclear) before changing rewards or max_tokens.
+  evidence: [FACT-RLVR-TRUNC-DAMPING, FACT-MORPHOLOGY-BF16-VS-W4]
+
+- id: RLC-036
+  title: Balance thinking-efficiency training with anti-shortcut pairs and zero domain-token bans
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [DPO, RLVR, SERVE]
+  stage: [DATA, TRAIN, SERVE]
+  basis: MEASURED
+  confidence: MEDIUM
+  action: For overthinking reduction, never penalize long-correct answers without anti-shortcut (careful_correct > rushed_wrong) balance, exclude domain tokens from loop penalties, protect hard/long-context prompts, and zero trailing </think> tags in pivot-window DPO.
+  applies_when: Intentional reasoning-efficiency runs (mode=reasoning_efficiency) or runtime loop suppression (DRY-C / router steering).
+  wrong_if: Standard accuracy-maximizing run with no overthinking budget constraint.
+  check: manual-audit
+  rubric: Confirm anti-shortcut pairs (careful_correct > rushed_wrong) are present in mode=reasoning_efficiency, domain tokens are excluded from loop penalties, and G1 check_batch_masks zeroes trailing </think> tags.
+  evidence: [FACT-PIVOT-WINDOW-DPO, FACT-RUNTIME-GUARDRAILS-CITED]
+
+- id: RLC-037
+  title: Isolate per-turn credit, mask feedback tokens, and separate hidden verifier tests in multi-turn RL
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [MULTITURN, RLVR]
+  stage: [DATA, PREFLIGHT, TRAIN]
+  basis: CITED
+  confidence: MEDIUM
+  action: Compute per-turn advantages (grading Turn 1 on Turn-1 verification with turn discount ~0.9), screen pools on 3-turn solve rate (25-75%) with G=8, assert mask=0 on all stderr/environment tokens (capped <=2k), zero reward on turn limits, and isolate hidden tests outside agent workspace.
+  applies_when: Escalating to E2 multi-turn execution-feedback RL after E0 runtime and E1 multi-turn SDFT plateau.
+  wrong_if: Single-turn RLVR with no environment feedback turns.
+  check: scripts/rl_runtime_guard.py:check_batch_masks
+  evidence: [FACT-MULTITURN-RLEF-SANDBAG]
+
+- id: RLC-038
+  title: Measure completion-only lp_gap via explicit forward() and anchor post-SDFT RL with active KL
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR, MULTITURN]
+  stage: [PREFLIGHT, TRAIN]
+  basis: CONFOUNDED
+  confidence: DIRECTIONAL
+  action: Measure completion-only sampler-vs-trainer lp_gap via explicit forward() (never trust prompt-zeroed or echoed server logprobs); switch to GSPO if mean|lp_gap|>0.01 and abort >0.05 (derived IS bound); anchor post-fact-injection RL with active KL (kl/adv=10-30%, directional anchor) plus prompt replay.
+  applies_when: Decoupled sampler/trainer RLVR or Stage-E2 RL atop a fact-injected E1 checkpoint.
+  wrong_if: Single-engine bit-exact rollout/trainer with verified lp_gap==0 and no prior injected facts to retain.
+  check: scripts/verify_pipeline.py:check_lp_gap
+  evidence: [FACT-LP-GAP-IS-BOUND, FACT-RLVR-KL-ANCHOR]
+
+- id: RLC-040
+  title: Measure proj_kept and cos_delta separately over adapted tensors
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [MERGE]
+  stage: [MERGE, EVAL]
+  basis: DERIVED
+  confidence: HARD_ASSERT
+  action: Quantify merge and quantization survival using both signed projection retention proj_kept = <Q(W+Delta)-Q(W), Delta> / ||Delta||_F^2 and delta cosine cos_delta over adapted tensors; never rely on raw full-weight cosine.
+  applies_when: Every LoRA merge, precision cast, or quantized GGUF export.
+  wrong_if: Serving unmerged FP32 adapters with zero weight merging or quantization.
+  check: scripts/verify_pipeline.py:check_merge_survival
+  evidence: [FACT-QUANT-WASHOUT-UNIV, FACT-BF16-SR-01]
+
+- id: RLC-041
+  title: Never merge small-delta adapters onto already-quantized grids when |delta| < 0.5 * grid_step
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [MERGE]
+  stage: [MERGE]
+  basis: MEASURED
+  confidence: HARD_ASSERT
+  action: Do not add small-magnitude LoRA deltas onto already-on-grid quantized weights (Q4/Q8_0/NVFP4) and re-quantize; on-grid washout is governed by |delta|/grid_step across both routed MoE experts and attention-only adapters.
+  applies_when: Merging any LoRA whose per-element |delta| is smaller than half the target quantization step (typically rel_dw < 0.005 for Q8_0).
+  wrong_if: Per-element |delta| exceeds 2x target quantization step across adapted weights and proj_kept >= 0.90 is verified.
+  check: scripts/rl_runtime_guard.py:check_merge_retention
+  evidence: [FACT-QUANT-WASHOUT-UNIV]
+
+- id: RLC-042
+  title: Use unbiased BF16 stochastic rounding instead of RTN for small-delta BF16 merges
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [MERGE]
+  stage: [MERGE]
+  basis: MEASURED
+  confidence: HARD_ASSERT
+  action: Merge small-delta adapters into BF16 using unbiased per-element stochastic rounding (bf16_stochastic_round_merge with distinct deterministic seeds per tensor) to avoid the per-element BF16 half-ULP dead zone (0.20-0.39% of |W_ij|).
+  applies_when: Exporting or evaluating merged BF16 weights from LoRA adapters (FP8 stochastic rounding is unvalidated in this repo; keep FP8 adapters unmerged or verify proj_kept directly).
+  wrong_if: Per-element |delta| exceeds 2x BF16 ULP across >95% of adapted weights where RTN and SR converge.
+  check: scripts/verify_pipeline.py:check_merge_survival
+  evidence: [FACT-BF16-SR-01]
+
+- id: RLC-043
+  title: Stack prior LoRAs unmerged across sequential training stages
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [MERGE, SFT, DPO, RLVR]
+  stage: [TRAIN, MERGE]
+  basis: MEASURED
+  confidence: HIGH
+  action: Keep prior stage LoRAs stacked as frozen unmerged adapter layers during multi-stage training rather than RTN-merging into BF16 between stages.
+  applies_when: Running multi-stage post-training pipelines (e.g., SFT -> DPO -> RLVR).
+  wrong_if: Prior stage was merged via verified FP32 or BF16 stochastic rounding with proj_kept >= 0.98 and logits KL <= 1e-3.
+  check: manual-audit
+  rubric: Confirm sequential training stages keep prior adapters stacked unmerged (or provide passing check_merge_survival + KL <= 1e-3 verification for any intermediate merge).
+  evidence: [FACT-BF16-SR-01]
+
+- id: RLC-044
+  title: Choose verified lossless GGUF fusion (Hybrid F16/F32, Smooth-BF16 re-quant + F16 attn_k/v, or runtime --lora)
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [MERGE, SERVE]
+  stage: [MERGE, SERVE]
+  basis: MEASURED
+  confidence: HIGH
+  action: Ship adapted GGUFs via (1) streaming Hybrid F16-body + F32-lm_head keeping untouched tensors SHA-256 identical, (2) Smooth-BF16 FP32 merge + fresh libggml re-quant promoting native-BF16 tensors to F16 (zero artificial dither), or (3) runtime F16 --lora.
+  applies_when: Packaging LoRA adapters for quantized local GGUF inference.
+  wrong_if: Target deployment serves pure FP16/BF16 weights on datacenter GPUs without GGUF quantization.
+  check: scripts/rl_runtime_guard.py:check_merge_retention
+  evidence: [FACT-GGUF-HYBRID-FUSION, FACT-GGUF-SMOOTH-REQUANT]
+
+- id: RLC-045
+  title: Sweep post-hoc WiSE-FT merge_scale and enforce merge survival gate (proj_kept in [0.90, 1.10], KL<=1e-3)
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [MERGE, EVAL]
+  stage: [MERGE, EVAL]
+  basis: MEASURED
+  confidence: HIGH
+  action: Sweep post-hoc merge_scale alpha in {0.25, 0.50, 0.75, 1.0} (KL scales as alpha^2) to optimize accuracy-vs-forgetting, and gate every merged artifact on proj_kept in [0.90, 1.10] (or proj_kept / alpha in [0.90, 1.10] for scaled WiSE-FT merge_scale = alpha < 1) and 16-row logits KL <= 1e-3 against the unmerged reference.
+  applies_when: Finalizing any merged checkpoint for evaluation or public release.
+  wrong_if: Serving runtime unmerged LoRA with exact mathematical parity verified via export check.
+  check: scripts/verify_pipeline.py:check_merge_survival
+  evidence: [FACT-BF16-SR-01, FACT-GGUF-HYBRID-FUSION]
+
+- id: RLC-046
+  title: Audit safetensors keys, tensor norms, fused projections, and native precision tensors before export
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [MERGE, SFT, DPO, RLVR]
+  stage: [PREFLIGHT, MERGE]
+  basis: MEASURED
+  confidence: HIGH
+  action: Inspect actual named_parameters() and adapter_model.safetensors keys and norms (never trust adapter_config.json), catch zero-gradient lora_B tensors and fused projection rank-doubling bugs, and verify native-BF16 tensors before quant conversion.
+  applies_when: Before Step 1 and before publishing or converting any LoRA adapter.
+  wrong_if: Full-parameter fine-tuning with no LoRA adapter export.
+  check: manual-audit
+  rubric: Inspect adapter_model.safetensors keys and per-tensor Frobenius norms directly (0 zero-norm lora_B tensors, no fused-projection rank-doubling mismatch, native-BF16 tensors audited) alongside G3 check_model_state_and_device.
+  evidence: [FACT-HF-28REPO-AUDIT, FACT-GGUF-SMOOTH-REQUANT]
+
+- id: RLC-050
+  title: Pass Preflight P0 ($0 CPU mock E2E + step-0 invariants + isolated bundle import) before cloud GPUs
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [ALL]
+  stage: [PREFLIGHT]
+  basis: MEASURED
+  confidence: HARD_ASSERT
+  action: Run scripts/verify_pipeline.py --self-test, exercise the full precache/train/overfit/eval/save/reload loop on a tiny CPU mock model (asserting model.training==True), and verify clean import of the upload tarball inside an isolated tempdir before renting GPUs.
+  applies_when: Before launching any training job longer than 2 steps or provisioning cloud compute.
+  wrong_if: Re-running an identical previously P0-verified commit with zero code, data, or config changes.
+  check: scripts/verify_pipeline.py:run_self_test
+  evidence: [FACT-OPS-POD-CAP-BUGS, FACT-PREFLIGHT-OVERFIT]
+
+- id: RLC-051
+  title: Pass Preflight P1 (2-step live trace) via machine-checkable GO predicate before scaling
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [ALL]
+  stage: [PREFLIGHT]
+  basis: DERIVED
+  confidence: HARD_ASSERT
+  action: Run exact production config for 2 live steps dumping step metrics, rollout samples, completion-only lp_gap, effective replay token mass, EOS unmasking rate, and Gram-trace ||DeltaW||_F/||W||_F; auto-GO only when all P1 numeric invariants pass (optionally adding human/multi-family review for novel objectives).
+  applies_when: Immediately after P0 passes on a new training run, architecture, or objective change.
+  wrong_if: Resuming an already P1-verified run from an audited checkpoint with identical trainer code.
+  check: scripts/verify_pipeline.py:run_custom_guards
+  evidence: [FACT-SFT-REPLAY-DILUTION, FACT-OPS-POD-CAP-BUGS]
+
+- id: RLC-052
+  title: Pass Preflight P2 (15-step single-batch overfit) to separate pipeline bugs from data SNR
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [SFT, DISTILL, DPO, RLVR]
+  stage: [PREFLIGHT]
+  basis: MEASURED
+  confidence: HIGH
+  action: Run 15 optimizer steps on 1 fixed batch immediately after P1; if seen_acc fails to reach 100% with sharp loss/margin improvement, halt and fix trainer/mask/optimizer bugs; if P2 passes while val stays flat, fix data SNR rather than sweeping LR.
+  applies_when: Launching any new trainer pipeline, dataset, or loss objective.
+  wrong_if: Pure zero-variance RL batch without at least one positive/negative contrast pair (construct a synthetic contrast batch for P2).
+  check: manual-audit
+  rubric: Verify 15-step single-batch overfit log shows seen_acc reaching 100% with sharp loss/margin improvement before scaling to full training.
+  evidence: [FACT-PREFLIGHT-OVERFIT]
+
+- id: RLC-053
+  title: Hard-assert scoped kill rules BEFORE writing checkpoints or resume.json
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [ALL]
+  stage: [TRAIN, PREFLIGHT]
+  basis: MEASURED
+  confidence: HARD_ASSERT
+  action: Evaluate all in-scope kill rules as hard non-zero assertions before saving checkpoints or updating resume.json so an aborted step can never overwrite clean resume state; never downgrade kill gates to soft warnings.
+  applies_when: Every training step loop and checkpoint boundary.
+  wrong_if: Interactive dry-run debugging explicitly marked non-checkpointing.
+  check: scripts/rl_runtime_guard.py:check_kill_gate_and_resume
+  evidence: [FACT-OPS-POD-CAP-BUGS, FACT-RLVR-TRUNC-DAMPING]
+
+- id: RLC-054
+  title: Fail closed on NaN/Inf telemetry, missing metric keys, and non-monotonic resume state
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [ALL]
+  stage: [TRAIN, DEBUG]
+  basis: DERIVED
+  confidence: HARD_ASSERT
+  action: Abort immediately on any NaN/Inf or missing required kill-gate metric key (never silently skip missing keys), and assert resume_step > prev_step, matching checkpoint SHA, and read-only base_probes_path on every resume.
+  applies_when: Every automated training and resume loop.
+  wrong_if: Never waive NaN/Inf or checkpoint integrity checks.
+  check: scripts/rl_runtime_guard.py:check_kill_gate_and_resume
+  evidence: [FACT-OPS-POD-CAP-BUGS]
+
+- id: RLC-055
+  title: Save checkpoints every 10-40 steps and run early unhinted generation probes at Step 10 and 20
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [SFT, DISTILL, DPO, RLVR]
+  stage: [TRAIN, EVAL]
+  basis: MEASURED
+  confidence: HIGH
+  action: Checkpoint every 10-40 steps and run live unhinted generation probes (not just proxy CE) at Steps 10 and 20 so forgetting, loop onset, or flat reward is caught before mid-run collapse.
+  applies_when: Any training run exceeding 20 steps.
+  wrong_if: Ultra-short polish run <=10 total steps (probe at final step).
+  check: manual-audit
+  rubric: Confirm trainer config saves checkpoints every 10-40 steps and runs unhinted live generation probes (not only proxy CE) at Steps 10 and 20.
+  evidence: [FACT-RLVR-KL-ANCHOR, FACT-RLVR-TRUNC-DAMPING]
+
+- id: RLC-060
+  title: Dense models train all-linear (attn + MLP), freeze norms/embed/lm_head/MTP, and keep batch <= 32
+  status: active
+  tier: T2:ARCH
+  arch: [DENSE]
+  obj: [SFT, DISTILL, DPO, RLVR]
+  stage: [TRAIN]
+  basis: CITED
+  confidence: MEDIUM
+  action: On dense transformers, adapt all linear attention and MLP projections (freezing norms, embeddings, lm_head, vision, and MTP to preserve draft acceptance), use LoRA LR ~10x FullFT (~15x on short ~100-step runs), and keep LoRA batch <= 32.
+  applies_when: LoRA post-training on dense transformer architectures.
+  wrong_if: Explicit vocabulary/cliche FTPO targeting lm_head (RLC-024) or full-parameter pretraining.
+  check: scripts/rl_runtime_guard.py:check_model_state_and_device
+  evidence: [FACT-HF-28REPO-AUDIT]
+
+- id: RLC-061
+  title: Shared-expert MoEs freeze routers and routed experts; train full_attn + linear_attn + shared_expert
+  status: active
+  tier: T2:ARCH
+  arch: [MOE_SHARED]
+  obj: [SFT, DISTILL, DPO, RLVR]
+  stage: [TRAIN]
+  basis: MEASURED
+  confidence: HIGH
+  action: Freeze router gates (router_aux_loss_coef=0.0) and all routed experts; adapt full_attn + linear_attn + mlp.shared_expert to capture dense MLP capacity on 100% of tokens with zero cold-expert noise and full GGUF fusion survival.
+  applies_when: Post-training sparse MoE architectures exposing a dense shared expert.
+  wrong_if: Massive pretraining-scale multi-million-token domain adaptation where routed expert specialization is required and verified unwashed.
+  check: scripts/rl_runtime_guard.py:check_model_state_and_device
+  evidence: [FACT-HF-28REPO-AUDIT, FACT-MULTILINGUAL-KL-EVAL, FACT-DOMAIN-SFT-CLEANROOM]
+
+- id: RLC-062
+  title: Audit fused projections and offload lookup-only embedding tables without full-module accelerate copies
+  status: active
+  tier: T2:ARCH
+  arch: [MOE_SHARED]
+  obj: [SFT, DISTILL, MERGE]
+  stage: [PREFLIGHT, TRAIN, MERGE]
+  basis: MEASURED
+  confidence: HIGH
+  action: Freeze fused interleaved attention-gate projections that break 1-to-1 GGUF LoRA maps, fold rank-doubling scales on block-diagonal fused QKV+gate projections, and offload lookup-only PLE tables via active-row CPU gather while keeping embed_tokens on CUDA.
+  applies_when: Training or converting hybrid MoEs with fused projections or large lookup-only embedding tables.
+  wrong_if: Architecture uses standard unfused linear projections and fits wholly in GPU VRAM.
+  check: scripts/rl_runtime_guard.py:check_model_state_and_device
+  evidence: [FACT-DOMAIN-SFT-CLEANROOM, FACT-GGUF-HYBRID-FUSION]
+
+- id: RLC-063
+  title: Split no-shared-expert MoE targets by deployment (attn-only for GGUF vs attn+MLP runtime --lora for fact flips)
+  status: active
+  tier: T2:ARCH
+  arch: [MOE_NOSHARED]
+  obj: [SFT, DISTILL, DPO, RLVR, MERGE]
+  stage: [PREFLIGHT, TRAIN, MERGE]
+  basis: MEASURED
+  confidence: HIGH
+  action: On MoEs without a shared expert, train attn-only when shipping standalone quantized GGUFs; unlock attn+MLP only when declarative fact flips or deep style shifts require MLP capacity and ship strictly as runtime F16 --lora / PEFT.
+  applies_when: Choosing LoRA target modules on sparse MoEs lacking a dense shared expert.
+  wrong_if: Target deployment serves pure unquantized BF16/FP16 weights with stochastic-rounding merge verification.
+  check: scripts/rl_runtime_guard.py:check_model_state_and_device
+  evidence: [FACT-QUANT-WASHOUT-UNIV, FACT-SDFT-VS-FACTSFT]
+
+- id: RLC-064
+  title: Cap no-shared-expert MoE routed-MLP RLVR LR conservatively and prefer sequence-level GSPO on routing drift
+  status: active
+  tier: T2:ARCH
+  arch: [MOE_NOSHARED]
+  obj: [RLVR]
+  stage: [TRAIN]
+  basis: CONFOUNDED
+  confidence: DIRECTIONAL
+  action: When routed MoE experts are trainable during RLVR, start conservatively at lr <= 1.0-1.5e-5 with warmup >= 10 steps, freeze routers, and switch to sequence-level GSPO if sampler-trainer routing flips drive mean|lp_gap| > 0.01.
+  applies_when: Running RLVR with train_mlp=True on routed MoE experts.
+  wrong_if: Controlled single-variable LR sweep on target model shows clean KL stability at higher LR.
+  check: manual-audit
+  rubric: Confirm routed-MLP RLVR config sets lr <= 1.5e-5 (checked by G5), warmup >= 10 steps, frozen routers, and switches to sequence-level GSPO whenever mean|lp_gap| > 0.01.
+  evidence: [FACT-RLVR-STEP45-CONF]
+
+- id: RLC-065
+  title: Dequantize NVFP4/MXFP8 before diffing and avoid K-quants on non-256-aligned expert dims
+  status: active
+  tier: T2:ARCH
+  arch: [MOE_NOSHARED, MOE_SHARED]
+  obj: [MERGE, EVAL]
+  stage: [MERGE, DEBUG]
+  basis: MEASURED
+  confidence: HIGH
+  action: Always dequantize NVFP4/MXFP8 weights before computing weight diffs (raw byte diffs false-positive on +/-0.0 sign-bit repacks), and avoid K-quant targets on tensor dimensions not divisible by 256.
+  applies_when: Auditing or converting quantized MoE checkpoints containing NVFP4, MXFP8, or irregular hidden dimensions.
+  wrong_if: Checkpoints are stored purely in BF16/FP16 with 256-aligned dimensions.
+  check: manual-audit
+  rubric: Confirm weight-diff scripts dequantize NVFP4/MXFP8 to FP32 before norm/cos comparison and verify target GGUF quant family honors 256-alignment constraints.
+  evidence: [FACT-HF-28REPO-AUDIT, FACT-QUANT-WASHOUT-UNIV]
+
+- id: RLC-066
+  title: Default hybrid DeltaNet/Mamba-2 training to microbatch=1 unpadded + GA unless zero bleed is tested
+  status: active
+  tier: T2:ARCH
+  arch: [DELTANET]
+  obj: [SFT, DISTILL, DPO, RLVR]
+  stage: [PREFLIGHT, TRAIN]
+  basis: CITED
+  confidence: MEDIUM
+  action: Train hybrid Gated DeltaNet or Mamba-2 models with microbatch=1 unpadded + gradient accumulation unless an explicit unit test proves Sample B logits are bit-identical with and without a prepended Sample A on the installed kernel stack.
+  applies_when: Any sequence training on architectures containing recurrent linear-attention or state-space layers.
+  wrong_if: Installed fla/causal-conv1d kernel stack passes a zero-cross-sample-bleed unit test with cu_seqlens.
+  check: manual-audit
+  rubric: Confirm microbatch=1 unpadded config OR passing bit-identical cross-sample zero-bleed unit test on installed kernel stack.
+  evidence: [FACT-DELTANET-PACKING-BLEED]
+
+- id: RLC-067
+  title: Freeze DeltaNet 1D decay/conv parameters and apply 0.1-0.5x differential LR to linear_attn projections
+  status: active
+  tier: T2:ARCH
+  arch: [DELTANET]
+  obj: [SFT, DISTILL, DPO, RLVR]
+  stage: [TRAIN]
+  basis: MEASURED
+  confidence: MEDIUM
+  action: Freeze 1D continuous-time parameters (A_log, dt_bias, conv1d, linear_attn.norm), never apply 4-bit QLoRA to DeltaNet gating layers, and place linear_attn projections in a 0.1-0.5x differential LR group (default 0.5x of full-attention LR).
+  applies_when: Fine-tuning hybrid softmax + Gated DeltaNet architectures.
+  wrong_if: Architecture contains only quadratic softmax attention layers.
+  check: manual-audit
+  rubric: Confirm 1D DeltaNet params (A_log, dt_bias, conv1d, linear_attn.norm) are frozen (via G3 forbidden_substrings), 4-bit QLoRA is disabled on gating layers, and linear_attn optimizer group uses 0.1-0.5x differential LR.
+  evidence: [FACT-DELTANET-PACKING-BLEED, FACT-MULTILINGUAL-KL-EVAL]
+
+- id: RLC-068
+  title: Monitor looped-block delta energy share and prefer coda-only edits or dampened looped-layer LR for style/format
+  status: active
+  tier: T2:ARCH
+  arch: [LOOPED]
+  obj: [SFT, DPO, RLVR]
+  stage: [TRAIN, DEBUG]
+  basis: CONFOUNDED
+  confidence: DIRECTIONAL
+  action: On weight-tied looped transformers, log the fraction of ||DeltaW||_F^2 inside looped blocks every checkpoint; for pure surface/format edits, restrict adaptation to post-loop coda layers or dampen looped-layer LR (0.5x) and avoid terse compression in shared looped attention.
+  applies_when: Post-training weight-tied looped-core transformer architectures.
+  wrong_if: Controlled ablation demonstrates uniform looped-layer updates produce zero 4096t loop regression under verified ref_kl.
+  check: manual-audit
+  rubric: Confirm per-checkpoint logging of looped-block ||DeltaW||_F^2 share and verify style/format edits target post-loop coda layers or 0.5x dampened looped-layer LR.
+  evidence: [FACT-LOOPED-ENERGY-CONF]
+
+- id: RLC-069
+  title: Enforce cloud pod cap (MAX_PODS_PER_STAGE=1), cumulative spend cap, tar uid=0, HF_HOME export, and use_kernels=False
+  status: active
+  tier: T4:ENV
+  arch: [ALL]
+  obj: [OPS]
+  stage: [PREFLIGHT, TRAIN, SERVE]
+  basis: MEASURED
+  confidence: HIGH
+  versions: "transformers >= 5.26, torch==2.6.0+cu124, accelerate >= 1.16, vLLM >= 0.18, llama.cpp >= b12973"
+  reverify_by: 2027-03-01
+  action: Set MAX_PODS_PER_STAGE=1 with a cumulative stage spend cap, pack upload tarballs with uid=0/gid=0, export HF_HOME in the outer shell and Python line 1, pin CUDA 12.4 torch before transformers, and disable hub kernels (use_kernels=False, USE_HUB_KERNELS=0).
+  applies_when: Running cloud GPU training or serving jobs on FUSE-mounted containers and 2026 PyTorch/Transformers stacks.
+  wrong_if: Upstream container orchestration and package releases eliminate FUSE uid checks and default hub-kernel loading.
+  check: scripts/rl_runtime_guard.py:check_remote_bundle_and_env
+  evidence: [FACT-OPS-POD-CAP-BUGS]

@@ -1,0 +1,402 @@
+# Scoped Hyperparameter Defaults for RL Cookbook v2 (Single Source of Truth)
+# Zero contradictory overlapping (arch, obj, stage, knob) entries enforced by rlc.py lint (R01)
+
+- id: HP-LR-DENSE-SFT
+  knob: lr
+  default: 5.0e-5
+  min: 2.0e-5
+  max: 1.0e-4
+  status: active
+  tier: T2:ARCH
+  arch: [DENSE]
+  obj: [SFT, DISTILL]
+  stage: [TRAIN]
+  basis: CITED
+  confidence: MEDIUM
+  notes: LoRA LR ~10x FullFT (~15x on short ~100-step runs) with batch <= 32 (LoRA Without Regret; FACT-HF-28REPO-AUDIT informs target-module freezing, not LR).
+  wrong_if: High-rank SFT on tiny corpus (<500 rows) overfits above 3e-5.
+  evidence: [FACT-HF-28REPO-AUDIT]
+
+- id: HP-LR-DENSE-RLVR
+  knob: lr
+  default: 1.5e-5
+  min: 5.0e-6
+  max: 3.0e-5
+  status: active
+  tier: T2:ARCH
+  arch: [DENSE]
+  obj: [RLVR, MULTITURN]
+  stage: [TRAIN]
+  basis: CITED
+  confidence: MEDIUM
+  notes: Conservative dense LoRA RLVR default (~0.3x SFT LR, warmup >= 10 steps; LoRA Without Regret and Dr. GRPO).
+  wrong_if: High-KL cold-start tasks require <= 5e-6 or controlled sweep confirms clean KL stability above 3e-5.
+  evidence: [arXiv:2503.20783]
+
+- id: HP-LR-MOE-SHARED-SFT
+  knob: lr
+  default: 3.0e-5
+  min: 1.5e-5
+  max: 6.5e-5
+  status: active
+  tier: T2:ARCH
+  arch: [MOE_SHARED]
+  obj: [SFT, DISTILL]
+  stage: [TRAIN]
+  basis: MEASURED
+  confidence: DIRECTIONAL
+  notes: Non-expert full_attn + shared_expert LR; pair with 0.5x DeltaNet multiplier when hybrid.
+  wrong_if: Routed MoE experts are unfrozen (requires lower LR <= 1.5e-5).
+  evidence: [FACT-MULTILINGUAL-KL-EVAL, FACT-DOMAIN-SFT-CLEANROOM]
+
+- id: HP-LR-MOE-SHARED-RLVR
+  knob: lr
+  default: 1.5e-5
+  min: 5.0e-6
+  max: 2.5e-5
+  status: active
+  tier: T2:ARCH
+  arch: [MOE_SHARED]
+  obj: [RLVR, MULTITURN]
+  stage: [TRAIN]
+  basis: CITED
+  confidence: MEDIUM
+  notes: Non-expert full_attn + shared_expert RLVR default (freeze routed experts; pair with 0.5x DeltaNet multiplier when hybrid).
+  wrong_if: Routed MoE experts are unfrozen (cap <= 1.0e-5) or KL drifts above 0.25.
+  evidence: [FACT-HF-28REPO-AUDIT, FACT-DELTANET-PACKING-BLEED]
+
+- id: HP-LR-MOE-NOSHARED-SFT
+  knob: lr
+  default: 5.0e-5
+  min: 2.0e-5
+  max: 5.0e-5
+  status: active
+  tier: T2:ARCH
+  arch: [MOE_NOSHARED]
+  obj: [SFT, DISTILL]
+  stage: [TRAIN]
+  basis: CONFOUNDED
+  confidence: DIRECTIONAL
+  notes: SDFT at 5e-5 yielded 1.25% loops vs confounded Fact-SFT at 1e-4 (13.75%); cap at <= 5e-5 until matched-LR ablation runs.
+  wrong_if: Multi-epoch long SFT exceeds 100 steps where lower LR (<= 2e-5) prevents loop onset.
+  evidence: [FACT-SDFT-VS-FACTSFT]
+
+- id: HP-LR-MOE-NOSHARED-RLVR
+  knob: lr
+  default: 1.0e-5
+  min: 5.0e-6
+  max: 1.5e-5
+  status: active
+  tier: T2:ARCH
+  arch: [MOE_NOSHARED]
+  obj: [RLVR, MULTITURN]
+  stage: [TRAIN]
+  basis: CONFOUNDED
+  confidence: DIRECTIONAL
+  notes: Conservative cap when routed MLP experts are trainable (warmup >= 10 steps); attn-only permits 2-3e-5.
+  wrong_if: Controlled single-variable LR sweep shows clean KL stability above 1.5e-5.
+  evidence: [FACT-RLVR-STEP45-CONF]
+
+- id: HP-LR-DPO-STANDARD
+  knob: lr
+  default: 2.0e-5
+  min: 1.0e-5
+  max: 3.5e-5
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [DPO]
+  stage: [TRAIN]
+  basis: MEASURED
+  confidence: HIGH
+  notes: LN-DPO default; use lower end (1.0e-5) for gentle Phase C register polish and 1.8-3.0e-5 for span/anti-loop stages.
+  wrong_if: Sum-logprob DPO is used instead of length-normalized LN-DPO.
+  evidence: [FACT-DPO-SPAN-VS-MIXED, FACT-ANTILOOP-TEMP-MINING, FACT-PIVOT-WINDOW-DPO]
+
+- id: HP-LR-FTPO-LMHEAD
+  knob: lr
+  default: 5.0e-5
+  min: 2.0e-5
+  max: 1.0e-4
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [FTPO]
+  stage: [TRAIN]
+  basis: MEASURED
+  confidence: HIGH
+  notes: Isolated lm_head LoRA paired strictly with Adam(eps=1e-4) and exact log-Z cancellation.
+  wrong_if: Adam(eps=1e-8) is left active, which amplifies BF16 dust across off-target vocab rows.
+  evidence: [FACT-FTPO-ADAM-EPS, FACT-MULTILINGUAL-KL-EVAL]
+
+- id: HP-DELTANET-LR-MULT
+  knob: deltanet_lr_multiplier
+  default: 0.5
+  min: 0.1
+  max: 0.5
+  status: active
+  tier: T2:ARCH
+  arch: [DELTANET]
+  obj: [SFT, DISTILL, DPO, RLVR, MULTITURN]
+  stage: [TRAIN]
+  basis: MEASURED
+  confidence: MEDIUM
+  notes: Differential LR multiplier for linear_attn projections relative to full-attention LR (freeze 1D A_log/dt_bias/conv1d).
+  wrong_if: Architecture uses only softmax attention with no recurrent linear-attention layers.
+  evidence: [FACT-DELTANET-PACKING-BLEED, FACT-MULTILINGUAL-KL-EVAL]
+
+- id: HP-LORA-RANK-BODY
+  knob: lora_rank
+  default: 32
+  min: 16
+  max: 64
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [SFT, DISTILL, DPO, RLVR, MULTITURN]
+  stage: [TRAIN]
+  basis: MEASURED
+  confidence: DIRECTIONAL
+  notes: Standard body LoRA rank (no controlled rank ablation performed locally); avoid r>=128 in cold-start GRPO (rank collapse, arXiv:2611.27148 unverified preprint).
+  wrong_if: Dedicated lm_head-only FTPO (see HP-LORA-RANK-FTPO) or massive domain pretraining.
+  evidence: [FACT-DOMAIN-SFT-CLEANROOM, FACT-SDFT-VS-FACTSFT]
+
+- id: HP-LORA-RANK-FTPO
+  knob: lora_rank
+  default: 64
+  min: 32
+  max: 256
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [FTPO]
+  stage: [TRAIN]
+  basis: MEASURED
+  confidence: HIGH
+  notes: Compact lm_head FTPO/sparse-KL default is r=32-64; external Nemotron FTPO V2 used r=256.
+  wrong_if: Target vocabulary intervention affects fewer than 10 exact single tokens (r=16 suffices).
+  evidence: [FACT-FTPO-ADAM-EPS, FACT-MULTILINGUAL-KL-EVAL]
+
+- id: HP-ADAM-EPS-BODY
+  knob: adam_eps
+  default: 1.0e-8
+  min: 1.0e-8
+  max: 1.0e-8
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [SFT, DISTILL, DPO, RLVR, MULTITURN]
+  stage: [TRAIN]
+  basis: DERIVED
+  confidence: HIGH
+  notes: Standard body AdamW eps when loss is normalized to O(1) gradients (never divide per-token advantages by 4096).
+  wrong_if: Adapting isolated lm_head weights under BF16 log_softmax (use HP-ADAM-EPS-LMHEAD).
+  evidence: [RLB-008, FACT-FTPO-ADAM-EPS]
+
+- id: HP-ADAM-EPS-LMHEAD
+  knob: adam_eps
+  default: 1.0e-4
+  min: 1.0e-4
+  max: 1.0e-4
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [FTPO]
+  stage: [TRAIN]
+  basis: MEASURED
+  confidence: HARD_ASSERT
+  notes: Suppresses ~1e-7 BF16 log_softmax dust across 200k vocabulary rows (cuts off-target spillover to 0.06-0.10%, ~1,570x below uncancelled log-Z and ~470-785x below eps=1e-8).
+  wrong_if: End-to-end pure FP32 lm_head forward and backward with verified <1% off-target energy.
+  evidence: [FACT-FTPO-ADAM-EPS]
+
+- id: HP-REPLAY-TOKEN-SHARE
+  knob: replay_token_mass_share
+  default: 0.30
+  min: 0.20
+  max: 0.40
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [SFT, DISTILL]
+  stage: [DATA, TRAIN]
+  basis: MEASURED
+  confidence: HIGH
+  notes: Measured by active completion token mass (weight cap <=10x), never row count; pair with forward ref_kl when base replay CE < 0.01.
+  wrong_if: Replay data is pure zero-CE self-replay without forward ref_kl.
+  evidence: [FACT-SFT-REPLAY-DILUTION]
+
+- id: HP-REF-KL-LAMBDA
+  knob: ref_kl_lambda
+  default: 0.10
+  min: 0.05
+  max: 0.15
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [SFT, DISTILL]
+  stage: [TRAIN]
+  basis: MEASURED
+  confidence: HIGH
+  notes: Explicit forward D_KL(P_base || P_theta) anchored strictly to unmodified base weights.
+  wrong_if: High-entropy external replay already prevents capability drift with verified held-out retention.
+  evidence: [FACT-SFT-REPLAY-DILUTION, FACT-MULTILINGUAL-KL-EVAL]
+
+- id: HP-DPO-BETA
+  knob: dpo_beta
+  default: 5.0
+  min: 2.0
+  max: 10.0
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [DPO]
+  stage: [TRAIN]
+  basis: DERIVED
+  confidence: HIGH
+  notes: Length-normalized LN-DPO beta (5.0 for pivot-window efficiency, 10.0 for span/anti-loop DPO).
+  wrong_if: Sum-logprob DPO is used (which requires beta ~0.1 and still risks saturation).
+  evidence: [FACT-DPO-LNDPO-SATURATION, FACT-DPO-SPAN-VS-MIXED, FACT-PIVOT-WINDOW-DPO]
+
+- id: HP-DPO-LEN-RATIO
+  knob: dpo_chosen_to_rejected_len_ratio
+  default: 0.94
+  min: 0.92
+  max: 0.96
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [DPO]
+  stage: [DATA]
+  basis: MEASURED
+  confidence: HIGH
+  notes: Prevents +15.6% to +19.7% held-out prose bloat observed at 1.00 length ratio.
+  wrong_if: Task explicitly requires longer responses than base completions.
+  evidence: [FACT-DPO-LENGTH-RATIO]
+
+- id: HP-GRPO-GROUP-SIZE
+  knob: grpo_group_size
+  default: 8
+  min: 8
+  max: 16
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR, MULTITURN]
+  stage: [TRAIN]
+  basis: DERIVED
+  confidence: HIGH
+  notes: At p=0.25 and G=4, 32% of groups have zero variance; G=8 cuts dead groups and pairs cleanly with 8-sample screening.
+  wrong_if: Dense token-level OPD where G=2 suffices (see HP-OPD-GROUP-SIZE).
+  evidence: [FACT-EVAL-SCREEN-8, FACT-RLVR-SLOP-BOUND]
+
+- id: HP-OPD-GROUP-SIZE
+  knob: opd_group_size
+  default: 2
+  min: 2
+  max: 4
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [DISTILL]
+  stage: [TRAIN]
+  basis: CITED
+  confidence: DIRECTIONAL
+  notes: Dense token-level reverse KL provides O(N) bits per rollout; sample at T=1.0, top_p=1.0 and stay below 15k steps (arXiv:2604.13016, unverified preprint).
+  wrong_if: Sparse episode-level RLVR reward (use HP-GRPO-GROUP-SIZE).
+  evidence: [arXiv:2604.13016]
+
+- id: HP-RLVR-R-SLOP
+  knob: r_slop_max
+  default: 0.06
+  min: 0.0
+  max: 0.1428
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR]
+  stage: [TRAIN]
+  basis: DERIVED
+  confidence: HARD_ASSERT
+  notes: Upper bound is G-dependent: r_slop <= 1/(G-1) with r_clean=1.0 and r_fail=0.0 (numeric max=0.1428 holds only at G=8 where 1/7=0.1428; tightens to <= 0.0667 at G=16 where 1/15=0.0667, so default=0.06 is safe up to G=16); must also clamp A_slop <= 0 on zero-clean groups.
+  wrong_if: Selected r_slop exceeds 1/(G-1) for the configured group size G (always compute exact 1/(G-1), never reuse G=8 max=0.1428 at G=16).
+  evidence: [FACT-RLVR-SLOP-BOUND]
+
+- id: HP-RLVR-COMPILE-PARTIAL
+  knob: compile_partial_credit
+  default: 0.0
+  min: 0.0
+  max: 0.0
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR]
+  stage: [TRAIN]
+  basis: DERIVED
+  confidence: HARD_ASSERT
+  notes: Any c >= p/(1-q) makes compiling empty stubs higher EV than genuine solving.
+  wrong_if: Deterministic verifier provably rejects all non-functional stubs and c < p/(1-q) is unit-tested.
+  evidence: [FACT-RLVR-SLOP-BOUND]
+
+- id: HP-RLVR-THINK-TAX
+  knob: global_think_length_tax
+  default: 0.0
+  min: 0.0
+  max: 0.0
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR, MULTITURN]
+  stage: [TRAIN]
+  basis: MEASURED
+  confidence: HARD_ASSERT
+  notes: Global per-token thinking penalties collapse n_reasoning to 0; use empirical p95 soft buffer or asymmetric wrong-only shaping.
+  wrong_if: Never apply a global per-token penalty on correct reasoning tokens.
+  evidence: [FACT-RLVR-GLOBAL-TAX-COLLAPSE]
+
+- id: HP-RLVR-KL-ADV-RATIO
+  knob: kl_to_adv_ratio
+  default: 0.20
+  min: 0.10
+  max: 0.30
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR, MULTITURN]
+  stage: [TRAIN]
+  basis: CONFOUNDED
+  confidence: DIRECTIONAL
+  notes: Calibrated at Step 2 for Stage-E2 RL atop fact-injected E1 checkpoints (1.6% was inert and reverted 3/8 facts).
+  wrong_if: Cold-start RL on a base model with zero prior injected domain facts to preserve.
+  evidence: [FACT-RLVR-KL-ANCHOR]
+
+- id: HP-MERGE-MIN-PROJ-KEPT
+  knob: merge_min_proj_kept
+  default: 0.90
+  min: 0.90
+  max: 1.10
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [MERGE]
+  stage: [MERGE]
+  basis: MEASURED
+  confidence: HARD_ASSERT
+  notes: Gate every unscaled merged BF16 or quantized artifact on proj_kept in [0.90, 1.10] (for WiSE-FT merge_scale = alpha < 1, check proj_kept / alpha in [0.90, 1.10]) alongside 16-row logits KL <= 1e-3.
+  wrong_if: Deliberate WiSE-FT shrinkage sweep testing alpha < 0.90 without normalizing proj_kept / alpha.
+  evidence: [FACT-BF16-SR-01, FACT-GGUF-SMOOTH-REQUANT]
+
+- id: HP-SERVE-PRESENCE-PENALTY
+  knob: presence_penalty
+  default: 0.0
+  min: 0.0
+  max: 0.0
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [SERVE]
+  stage: [SERVE]
+  basis: MEASURED
+  confidence: HIGH
+  notes: Setting presence_penalty=1.5 inflated multilingual foreign-word mixing 3.4-13.9x; use DRY-C instead of presence_penalty for loop control.
+  wrong_if: Monolingual English creative sampling verified free of cross-language leakage.
+  evidence: [FACT-PRESENCE-PENALTY-MIX, FACT-RUNTIME-GUARDRAILS-CITED]

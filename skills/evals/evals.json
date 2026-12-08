@@ -1,0 +1,230 @@
+{
+  "schema_version": "1.0",
+  "description": "Routing trigger evaluation suite for rl-cookbook root skill and 3 atomic sub-skills (>=3 positive and >=2 negative cases per skill).",
+  "evals": [
+    {
+      "id": "EVAL-ROOT-POS-01",
+      "skill": "rl-cookbook",
+      "prompt": "We want to improve our sparse MoE model on verifiable code repair; should we use a compile-retry runtime, SFT/SDFT, DPO, or GRPO, and how do we run it end to end?",
+      "should_trigger": true,
+      "expected_route": "SKILL.md -> playbooks/situation_card.md -> playbooks/method_selector.md",
+      "rationale": "Full-lifecycle post-training planning and method selection across E0-E2."
+    },
+    {
+      "id": "EVAL-ROOT-POS-02",
+      "skill": "rl-cookbook",
+      "prompt": "Point me to the right RL cookbook rules, preflight gates, and architecture diffs before post-training a hybrid DeltaNet MoE model with LoRA.",
+      "should_trigger": true,
+      "expected_route": "SKILL.md -> scripts/rlc.py search --arch DELTANET",
+      "rationale": "Explicit request to orchestrate cookbook memory DB lookup and architecture routing."
+    },
+    {
+      "id": "EVAL-ROOT-POS-03",
+      "skill": "rl-cookbook",
+      "prompt": "Audit our entire post-training workflow from dataset learnability screening through training monitoring and GGUF deployment.",
+      "should_trigger": true,
+      "expected_route": "SKILL.md -> rl-preflight + rl-debug + rl-merge-quant",
+      "rationale": "End-to-end orchestration spanning all three atomic sub-skills."
+    },
+    {
+      "id": "EVAL-ROOT-POS-04",
+      "skill": "rl-cookbook",
+      "prompt": "Query the RL Cookbook memory database for grounded rules on multi-turn RL credit assignment and check their provenance.",
+      "should_trigger": true,
+      "expected_route": "SKILL.md -> scripts/rlc.py search/trace",
+      "rationale": "Direct L0-L3 memory DB retrieval and provenance trace request."
+    },
+    {
+      "id": "EVAL-ROOT-NEG-01",
+      "skill": "rl-cookbook",
+      "prompt": "Write a responsive CSS grid navbar and dark mode toggle for our landing page.",
+      "should_trigger": false,
+      "expected_route": "none",
+      "rationale": "Frontend web development unrelated to LLM post-training."
+    },
+    {
+      "id": "EVAL-ROOT-NEG-02",
+      "skill": "rl-cookbook",
+      "prompt": "Profile a custom HIP GEMM kernel register spill on RDNA3.5 to boost tokens per second at fixed weights.",
+      "should_trigger": false,
+      "expected_route": "none",
+      "rationale": "Pure inference kernel optimization with no training or weight merging."
+    },
+    {
+      "id": "EVAL-ROOT-NEG-03",
+      "skill": "rl-cookbook",
+      "prompt": "Train an XGBoost gradient-boosted tree classifier on a tabular churn CSV with scikit-learn.",
+      "should_trigger": false,
+      "expected_route": "none",
+      "rationale": "Classical tabular ML outside LLM post-training scope."
+    },
+    {
+      "id": "EVAL-PREFLIGHT-POS-01",
+      "skill": "rl-preflight",
+      "prompt": "Run P0 step-0 invariants, G1-G7 runtime guards, and check our GRPO reward math (r_slop and stub EV) before launching cloud GPUs.",
+      "should_trigger": true,
+      "expected_route": "skills/rl-preflight/SKILL.md -> scripts/verify_pipeline.py",
+      "rationale": "Direct pre-launch P0 invariant and guard audit request."
+    },
+    {
+      "id": "EVAL-PREFLIGHT-POS-02",
+      "skill": "rl-preflight",
+      "prompt": "Audit our 2-step P1 live trace JSON and metrics.jsonl to check whether lp_gap, replay token mass, and LOOK rollouts pass the binary GO gate.",
+      "should_trigger": true,
+      "expected_route": "skills/rl-preflight/SKILL.md -> scripts/inspect_run.py",
+      "rationale": "P1 2-step smoke trace GO verification."
+    },
+    {
+      "id": "EVAL-PREFLIGHT-POS-03",
+      "skill": "rl-preflight",
+      "prompt": "Verify our prompt-anchored DPO mask, trailing EOS symmetry, and 15-step P2 single-batch overfit script before starting a style DPO run.",
+      "should_trigger": true,
+      "expected_route": "skills/rl-preflight/SKILL.md -> check_dpo_prompt_anchored_mask + P2",
+      "rationale": "Pre-launch DPO mask invariant and P2 overfit check."
+    },
+    {
+      "id": "EVAL-PREFLIGHT-POS-04",
+      "skill": "rl-preflight",
+      "prompt": "Before renting H200 pods to distill a reasoning teacher into our MoE student, run the E0-E2 modality gate, 30-task teacher dominance check, and G7 pod-cap checks.",
+      "should_trigger": true,
+      "expected_route": "skills/rl-preflight/SKILL.md -> playbooks/method_selector.md + G7",
+      "rationale": "Pre-GPU escalation, teacher dominance, and remote bundle preflight."
+    },
+    {
+      "id": "EVAL-PREFLIGHT-NEG-01",
+      "skill": "rl-preflight",
+      "prompt": "Our GRPO job already ran 45 steps and just exploded with KL=12 and NaN grad norms; diagnose why it diverged.",
+      "should_trigger": false,
+      "expected_route": "skills/rl-debug/SKILL.md",
+      "rationale": "Mid-flight training failure belongs to rl-debug, not rl-preflight."
+    },
+    {
+      "id": "EVAL-PREFLIGHT-NEG-02",
+      "skill": "rl-preflight",
+      "prompt": "Our finished LoRA adapter lost 80% of its weight delta when merged into BF16 and converted to Q4_K GGUF; fix the merge script.",
+      "should_trigger": false,
+      "expected_route": "skills/rl-merge-quant/SKILL.md",
+      "rationale": "Post-training weight merge and quantization washout belongs to rl-merge-quant."
+    },
+    {
+      "id": "EVAL-PREFLIGHT-NEG-03",
+      "skill": "rl-preflight",
+      "prompt": "Set up a PostgreSQL database migration script with Alembic for a FastAPI backend.",
+      "should_trigger": false,
+      "expected_route": "none",
+      "rationale": "Unrelated backend database migration task."
+    },
+    {
+      "id": "EVAL-DEBUG-POS-01",
+      "skill": "rl-debug",
+      "prompt": "Training reward is rising steadily in RLVR but held-out benchmark pass rate is flat; inspect rollouts and diagnose whether the model is reward hacking.",
+      "should_trigger": true,
+      "expected_route": "skills/rl-debug/SKILL.md -> playbooks/triage/T6_reward_hack.md",
+      "rationale": "Train-vs-heldout divergence requires recursive L0-L6 debugging and T6 triage."
+    },
+    {
+      "id": "EVAL-DEBUG-POS-02",
+      "skill": "rl-debug",
+      "prompt": "Our reasoning model suddenly outputs zero thinking tokens after step 80; triage whether it is skip_special_tokens stripping, a length tax, or mask leakage.",
+      "should_trigger": true,
+      "expected_route": "skills/rl-debug/SKILL.md -> playbooks/triage/T3_reasoning_collapse.md",
+      "rationale": "Differential diagnosis of reasoning collapse belongs to rl-debug."
+    },
+    {
+      "id": "EVAL-DEBUG-POS-03",
+      "skill": "rl-debug",
+      "prompt": "Cutoffs jumped from 4% to 22% with repetitive tail loops during GRPO; run inspect_run.py and walk the 4-way cutoff triage loop.",
+      "should_trigger": true,
+      "expected_route": "skills/rl-debug/SKILL.md -> playbooks/triage/T4_loops_and_cutoffs.md",
+      "rationale": "Live loop/cutoff degradation maps directly to rl-debug and T4."
+    },
+    {
+      "id": "EVAL-DEBUG-POS-04",
+      "skill": "rl-debug",
+      "prompt": "After 30 steps of SFT + DPO our held-out general benchmarks dropped by 6 pp; run triage on grader drift, replay token mass, and rollback options.",
+      "should_trigger": true,
+      "expected_route": "skills/rl-debug/SKILL.md -> playbooks/triage/T7_eval_drop.md",
+      "rationale": "Post-training eval regression and forgetting triage belongs to rl-debug."
+    },
+    {
+      "id": "EVAL-DEBUG-NEG-01",
+      "skill": "rl-debug",
+      "prompt": "Design a fresh P0 CPU mock test harness and situation card for a brand-new SFT run we have not launched yet.",
+      "should_trigger": false,
+      "expected_route": "skills/rl-preflight/SKILL.md",
+      "rationale": "Pre-launch setup belongs to rl-preflight, not rl-debug."
+    },
+    {
+      "id": "EVAL-DEBUG-NEG-02",
+      "skill": "rl-debug",
+      "prompt": "Convert our clean verified BF16 LoRA checkpoint into a compact Q6_K GGUF with F16 attention K/V tensors under a 15 GB VRAM cap.",
+      "should_trigger": false,
+      "expected_route": "skills/rl-merge-quant/SKILL.md",
+      "rationale": "Shipping and quantization packaging belongs to rl-merge-quant."
+    },
+    {
+      "id": "EVAL-DEBUG-NEG-03",
+      "skill": "rl-debug",
+      "prompt": "Fix a TypeScript ESLint error in a React useEffect dependency array.",
+      "should_trigger": false,
+      "expected_route": "none",
+      "rationale": "Unrelated frontend TypeScript lint issue."
+    },
+    {
+      "id": "EVAL-MERGE-POS-01",
+      "skill": "rl-merge-quant",
+      "prompt": "Check proj_kept and cos_delta for our DPO LoRA merged into BF16 and switch from RTN to BF16 stochastic rounding if deltas are washed out.",
+      "should_trigger": true,
+      "expected_route": "skills/rl-merge-quant/SKILL.md -> bf16_stochastic_round_merge + check_merge_survival",
+      "rationale": "Direct BF16 stochastic rounding and proj_kept verification request."
+    },
+    {
+      "id": "EVAL-MERGE-POS-02",
+      "skill": "rl-merge-quant",
+      "prompt": "Decide whether to ship our MoE LoRA as runtime --lora, hybrid F16+F32 GGUF promotion, or smooth-BF16 merge + fresh re-quantization to stay under 16 GiB VRAM.",
+      "should_trigger": true,
+      "expected_route": "skills/rl-merge-quant/SKILL.md -> playbooks/deploy_and_merge_tree.md",
+      "rationale": "Architecture x Precision x VRAM shipping decision tree."
+    },
+    {
+      "id": "EVAL-MERGE-POS-03",
+      "skill": "rl-merge-quant",
+      "prompt": "Run a WiSE-FT merge-scale sweep (0.25, 0.50, 0.75, 1.0) and verify G8 export parity and 16-row logits KL before uploading our adapter.",
+      "should_trigger": true,
+      "expected_route": "skills/rl-merge-quant/SKILL.md -> check_merge_retention",
+      "rationale": "Post-hoc WiSE-FT merge scaling and G8 export gate."
+    },
+    {
+      "id": "EVAL-MERGE-POS-04",
+      "skill": "rl-merge-quant",
+      "prompt": "Inspect adapter_model.safetensors keys and fix native-BF16 attn_k and attn_v tensors that dropped to 0.45 proj_kept during GGUF splicing.",
+      "should_trigger": true,
+      "expected_route": "skills/rl-merge-quant/SKILL.md -> playbooks/triage/T5_quant_washout.md",
+      "rationale": "Native-BF16 attention K/V F16 promotion during GGUF merge."
+    },
+    {
+      "id": "EVAL-MERGE-NEG-01",
+      "skill": "rl-merge-quant",
+      "prompt": "Check why our GRPO advantages are all zero on half the batches and verify 3^G advantage signs.",
+      "should_trigger": false,
+      "expected_route": "skills/rl-preflight/SKILL.md",
+      "rationale": "RLVR advantage math belongs to rl-preflight or rl-debug, not rl-merge-quant."
+    },
+    {
+      "id": "EVAL-MERGE-NEG-02",
+      "skill": "rl-merge-quant",
+      "prompt": "Debug a step-20 KL spike caused by unmasked multi-turn stderr tokens during async RL training.",
+      "should_trigger": false,
+      "expected_route": "skills/rl-debug/SKILL.md",
+      "rationale": "Mid-training KL divergence belongs to rl-debug."
+    },
+    {
+      "id": "EVAL-MERGE-NEG-03",
+      "skill": "rl-merge-quant",
+      "prompt": "Write a Dockerfile multi-stage build for a Go microservice binary.",
+      "should_trigger": false,
+      "expected_route": "none",
+      "rationale": "Unrelated DevOps containerization task."
+    }
+  ]
+}

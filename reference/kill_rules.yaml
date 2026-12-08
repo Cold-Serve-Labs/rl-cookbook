@@ -1,0 +1,352 @@
+# Scoped Executable Kill Rules for RL Cookbook v2 (Single Source of Truth)
+# Every rule links directly to a dual-format triage loop in playbooks/triage/T*.md
+# Evaluated deterministically by scripts/inspect_run.py
+
+- id: KILL-KL-EXPLOSION
+  title: Token-mean KL divergence explosion
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR, MULTITURN, DPO, DISTILL]
+  stage: [PREFLIGHT, TRAIN]
+  basis: CONFOUNDED
+  confidence: DIRECTIONAL
+  metric: kl_div
+  op: streak_gt
+  threshold: 0.25
+  severity: ABORT
+  min_steps: 2
+  streak: 2
+  applies_when: Online policy optimization, DPO, or KL-anchored distillation steps.
+  wrong_if: Intentional cold-start large distribution shift explicitly budgeted above 0.25 nats/tok.
+  triage: playbooks/triage/T2_kl_spike.md
+  recovery: Halt before saving resume.json, inspect Step-0 loss normalization and LR, halve LR, and verify reference logprobs.
+  evidence: [FACT-RLVR-STEP45-CONF, FACT-RLVR-KL-ANCHOR]
+
+- id: KILL-LP-GAP-WARN
+  title: Train-infer completion-only logprob drift warning
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR, MULTITURN, DISTILL]
+  stage: [TRAIN, PREFLIGHT]
+  basis: DERIVED
+  confidence: HIGH
+  metric: lp_gap_mean
+  op: gt
+  threshold: 0.01
+  severity: WARN
+  min_steps: 1
+  streak: 1
+  applies_when: Decoupled rollout sampler and trainer engines computing completion-only forward logprobs.
+  wrong_if: Single-engine identical rollout and trainer forward pass with bit-exact weights.
+  triage: playbooks/triage/T2_kl_spike.md
+  recovery: Switch from token-level importance sampling to sequence-level GSPO and audit sampler/trainer numerics.
+  evidence: [FACT-LP-GAP-IS-BOUND]
+
+- id: KILL-LP-GAP-ABORT
+  title: Severe train-infer completion-only logprob mismatch
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR, MULTITURN, DISTILL]
+  stage: [TRAIN, PREFLIGHT]
+  basis: DERIVED
+  confidence: HARD_ASSERT
+  metric: lp_gap_max
+  op: gt
+  threshold: 0.05
+  severity: ABORT
+  min_steps: 1
+  streak: 1
+  offline_train_optional: true
+  applies_when: Decoupled sampler and trainer engines (measured on completion tokens only via explicit forward(); 0.05 policy cutoff built on derived exp(Delta) distortion bound; optional in offline distillation without a decoupled rollout sampler).
+  wrong_if: Prompt tokens were accidentally included in logprob diff (fix instrumentation first).
+  triage: playbooks/triage/T2_kl_spike.md
+  recovery: Halt before checkpoint write; run 4-control A/A and A/C engine isolation and inspect special-token decoding and weight sync.
+  evidence: [FACT-LP-GAP-IS-BOUND]
+
+- id: KILL-GRAD-NORM-EXPLOSION
+  title: Absolute gradient norm explosion (grad_norm > 100.0)
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [ALL]
+  stage: [PREFLIGHT, TRAIN]
+  basis: MEASURED
+  confidence: HIGH
+  metric: grad_norm
+  op: gt
+  threshold: 100.0
+  severity: ABORT
+  min_steps: 1
+  streak: 1
+  applies_when: Any 1-step or 2-step preflight or training trace logging grad_norm across SFT, DISTILL, DPO, FTPO, RLVR, or MULTITURN.
+  wrong_if: Intentional unclipped raw-sum warmup diagnostic explicitly budgeting grad_norm above 100.0.
+  triage: playbooks/triage/T2_kl_spike.md
+  recovery: Halt immediately before checkpoint save; inspect Step-0 loss normalization, GA token scaling, LR, and input masks.
+  evidence: [FACT-SFT-GA-LENGTH-BIAS, FACT-PREFLIGHT-OVERFIT]
+
+- id: KILL-GRAD-NORM-SPIKE
+  title: Gradient norm spike relative to steady baseline
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [ALL]
+  stage: [TRAIN]
+  basis: MEASURED
+  confidence: MEDIUM
+  metric: grad_norm
+  op: ratio_to_baseline_gt
+  threshold: 5.0
+  severity: WARN
+  min_steps: 3
+  streak: 2
+  baseline_warmup_steps: 1
+  baseline_window: 3
+  applies_when: Post-warmup steady-state training across SFT, DPO, and RLVR (uses post-warmup median baseline when sufficient steps exist).
+  wrong_if: Expected Step-0 or Step-1 warmup transient before optimizer second moments stabilize.
+  triage: playbooks/triage/T2_kl_spike.md
+  recovery: Inspect batch sequence lengths, GA token normalization, and outlier advantage magnitudes before raising LR.
+  evidence: [FACT-SFT-GA-LENGTH-BIAS, FACT-RLVR-STEP45-CONF]
+
+- id: KILL-TRUNC-SURGE
+  title: Baseline-relative truncation surge (stalling or loop onset)
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR, MULTITURN, DPO]
+  stage: [TRAIN]
+  basis: MEASURED
+  confidence: HIGH
+  metric: trunc_rate
+  op: ratio_to_baseline_gt
+  threshold: 2.0
+  severity: ABORT
+  min_steps: 4
+  streak: 3
+  baseline_warmup_steps: 0
+  offline_train_optional: true
+  applies_when: Training runs where baseline trunc_rate > 0.02 and max_tokens >= ceil_to_4k(p99 * 1.25).
+  wrong_if: 4-way cutoff triage proves >70% of new cutoffs are going_right budget shortfalls (raise max_tokens instead).
+  triage: playbooks/triage/T4_loops_and_cutoffs.md
+  recovery: Halt before resume.json write, run 4-way cutoff triage, check truncation gradient-mass unit test, and roll back to pre-surge checkpoint.
+  evidence: [FACT-RLVR-TRUNC-DAMPING]
+
+- id: KILL-LOOP-RATE-HIGH
+  title: Sustained repetition loop rate surge
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [SFT, DISTILL, DPO, RLVR, MULTITURN]
+  stage: [TRAIN, EVAL]
+  basis: MEASURED
+  confidence: HIGH
+  metric: loop_rate
+  op: streak_gt
+  threshold: 0.10
+  severity: ABORT
+  min_steps: 2
+  streak: 2
+  offline_train_optional: true
+  applies_when: Standard post-training and 4096-token stress evaluations at deployment temperatures.
+  wrong_if: Adversarial 16k stress suite whose unmodified base loop_rate already exceeds 0.10 (track ratio_to_baseline instead).
+  triage: playbooks/triage/T4_loops_and_cutoffs.md
+  recovery: Roll back to last clean checkpoint, inspect trailing EOS masking and looped-block energy, and mine T=0.80/0.50 anti-loop pairs.
+  evidence: [FACT-ANTILOOP-TEMP-MINING, FACT-SDFT-VS-FACTSFT]
+
+- id: KILL-THINK-LEN-COLLAPSE
+  title: Unintended reasoning length collapse (>30% drop from baseline)
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR, MULTITURN, DPO, SFT]
+  stage: [TRAIN]
+  basis: MEASURED
+  confidence: HIGH
+  metric: response_len_mean
+  op: delta_pct_drop_gt
+  threshold: 0.30
+  severity: ABORT
+  min_steps: 3
+  streak: 2
+  offline_train_optional: true
+  exclude_modes: [reasoning_efficiency]
+  applies_when: Accuracy-preserving post-training on reasoning models (mode != reasoning_efficiency); response_len_mean serves as total-length proxy (prefer separate <think> token count when logged).
+  wrong_if: Run intentionally compresses overthinking (mode=reasoning_efficiency) with held-out accuracy intact.
+  triage: playbooks/triage/T3_reasoning_collapse.md
+  recovery: Restore pre-drop checkpoint, confirm global_think_length_tax==0.0, verify rejected_mask zeroes </think>, and check skip_special_tokens=False.
+  evidence: [FACT-RLVR-GLOBAL-TAX-COLLAPSE, FACT-EMPTY-THINK-COLLAPSE]
+
+- id: KILL-THINK-RATE-EXTINCTION
+  title: Severe thinking-channel drop / extinction (think_rate < 0.50)
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR, MULTITURN, DPO, SFT]
+  stage: [TRAIN, EVAL]
+  basis: MEASURED
+  confidence: HARD_ASSERT
+  metric: think_rate
+  op: streak_lt
+  threshold: 0.50
+  severity: ABORT
+  min_steps: 2
+  streak: 2
+  offline_train_optional: true
+  exclude_modes: [thinking_off]
+  applies_when: Reasoning models evaluated on tasks that expect <think> emission (even in reasoning_efficiency mode).
+  wrong_if: Task or model mode intentionally disables thinking channel (thinking_off evaluation slice).
+  triage: playbooks/triage/T3_reasoning_collapse.md
+  recovery: Halt immediately; verify serving skip_special_tokens=False first (L0), then inspect empty-think SFT rows and length penalties.
+  evidence: [FACT-RLVR-GLOBAL-TAX-COLLAPSE, FACT-EMPTY-THINK-COLLAPSE]
+
+- id: KILL-DEAD-UPDATE
+  title: Dead or frozen adapter update (relative delta < 1e-4 by Step 16)
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [SFT, DISTILL, DPO, FTPO, RLVR]
+  stage: [TRAIN]
+  basis: MEASURED
+  confidence: HIGH
+  metric: rel_weight_delta
+  op: lt
+  threshold: 0.0001
+  severity: ABORT
+  min_steps: 1
+  min_step_number: 16
+  streak: 1
+  applies_when: Measuring ||DeltaW||_F / ||W||_F strictly over adapted tensors via Gram trace at Step >= 16.
+  wrong_if: Intentional ultra-low-LR micro-polish (<10 steps) or denominator mistakenly computed over full frozen MoE model instead of adapted tensors.
+  triage: playbooks/triage/T1_flat_loss_reward.md
+  recovery: Halt and run Preflight P2 (15-step single-batch overfit); inspect requires_grad, model.training, effective Adam eps, and lora_B norms.
+  evidence: [FACT-PREFLIGHT-OVERFIT, FACT-HF-28REPO-AUDIT]
+
+- id: KILL-REWARD-STD-ZERO
+  title: Zero within-group reward variance (all-dead GRPO batch)
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR, MULTITURN]
+  stage: [TRAIN]
+  basis: DERIVED
+  confidence: HARD_ASSERT
+  metric: reward_std
+  op: streak_lt
+  threshold: 0.01
+  severity: ABORT
+  min_steps: 3
+  streak: 3
+  applies_when: Group-relative policy optimization (GRPO/Dr.GRPO/GSPO) over sampled rollout groups.
+  wrong_if: Suite reached 100% clean saturation on all held-out tasks (stop training as converged).
+  triage: playbooks/triage/T1_flat_loss_reward.md
+  recovery: Halt, inspect 10-20 decoded rollouts (LOOK), verify sampling seed diversity (no fixed-seed clones), and re-screen pool on 1-7/8 solve counts.
+  evidence: [FACT-EVAL-SCREEN-8, FACT-MODALITY-RUNTIME-01]
+
+- id: KILL-MERGE-WASHOUT
+  title: Quantization or BF16 merge washout (proj_kept < 0.90)
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [MERGE]
+  stage: [MERGE]
+  basis: MEASURED
+  confidence: HARD_ASSERT
+  metric: proj_kept
+  op: lt
+  threshold: 0.90
+  severity: ABORT
+  min_steps: 1
+  streak: 1
+  applies_when: Merging unscaled adapter deltas (merge_scale=1.0) into BF16, FP8, or quantized GGUF weights (paired with KILL-MERGE-OVERSHOOT for proj_kept > 1.10; for WiSE-FT merge_scale = alpha < 1, check proj_kept / alpha in [0.90, 1.10]).
+  wrong_if: Deliberate WiSE-FT shrinkage sweep testing alpha < 0.90 without normalizing proj_kept / alpha.
+  triage: playbooks/triage/T5_quant_washout.md
+  recovery: Reject merged artifact; switch to BF16 stochastic rounding, Hybrid F16-body + F32-lm_head fusion, Smooth-BF16 re-quant + F16 attn_k/v, or runtime --lora.
+  evidence: [FACT-QUANT-WASHOUT-UNIV, FACT-BF16-SR-01, FACT-GGUF-SMOOTH-REQUANT]
+
+- id: KILL-MERGE-OVERSHOOT
+  title: Quantization or BF16 merge overshoot (proj_kept > 1.10)
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [MERGE]
+  stage: [MERGE]
+  basis: MEASURED
+  confidence: HARD_ASSERT
+  metric: proj_kept
+  op: gt
+  threshold: 1.10
+  severity: ABORT
+  min_steps: 1
+  streak: 1
+  applies_when: Merging unscaled adapter deltas (merge_scale=1.0) into BF16, FP8, or quantized GGUF weights (upper bound complementing KILL-MERGE-WASHOUT; detects double-applied scale or quantization amplification).
+  wrong_if: Deliberate over-scaling experiment with merge_scale > 1.10 without normalizing proj_kept / merge_scale.
+  triage: playbooks/triage/T5_quant_washout.md
+  recovery: Reject merged artifact; verify lora_alpha / r scaling is not applied twice and inspect per-layer quantization error.
+  evidence: [FACT-QUANT-WASHOUT-UNIV, FACT-BF16-SR-01, FACT-GGUF-SMOOTH-REQUANT]
+
+- id: KILL-SLOP-HACK-GAP
+  title: In-reward vs held-out anti-slop Goodhart divergence (>10 pp)
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [RLVR, DPO]
+  stage: [EVAL, TRAIN]
+  basis: MEASURED
+  confidence: HIGH
+  metric: slop_audit_gap
+  op: gt
+  threshold: 0.10
+  severity: ABORT
+  min_steps: 1
+  streak: 1
+  optional_metric: true
+  applies_when: Training with automated anti-slop or style rewards audited against an independent held-out checker.
+  wrong_if: Independent audit sample size n < 30 where sampling error exceeds 10 pp.
+  triage: playbooks/triage/T6_reward_hack.md
+  recovery: Halt before promotion, inspect winning rollouts for shortcut/stub patterns, tighten verifier, and enforce r_slop <= 1/(G-1).
+  evidence: [FACT-RLVR-SLOP-BOUND, FACT-DETECTOR-COLLAPSE]
+
+- id: KILL-LMHEAD-SPILLOVER
+  title: Off-target lm_head vocabulary energy spillover under FTPO
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [FTPO]
+  stage: [TRAIN, PREFLIGHT]
+  basis: MEASURED
+  confidence: HARD_ASSERT
+  metric: offtarget_vocab_energy
+  op: gt
+  threshold: 0.01
+  severity: ABORT
+  min_steps: 1
+  streak: 1
+  applies_when: Isolated lm_head FTPO configured with exact log-Z cancellation and Adam(eps=1e-4).
+  wrong_if: Joint dense multilingual distillation intentionally updating broad vocabulary logits alongside body layers.
+  triage: playbooks/triage/T2_kl_spike.md
+  recovery: Halt immediately; verify exact log-Z cancellation (no uncancelled CE/MSE anchor on lm_head) and assert Adam(eps=1e-4).
+  evidence: [FACT-FTPO-ADAM-EPS]
+
+- id: KILL-FORMAT-VALID-DROP
+  title: Output validity rate collapse (< 0.90)
+  status: active
+  tier: T1:UNIV
+  arch: [ALL]
+  obj: [ALL]
+  stage: [TRAIN, EVAL]
+  basis: MEASURED
+  confidence: DIRECTIONAL
+  metric: format_valid_rate
+  op: streak_lt
+  threshold: 0.90
+  severity: ABORT
+  min_steps: 2
+  streak: 2
+  offline_train_optional: true
+  applies_when: Structured code, tool-call, or prose runs with a deterministic validity gate (stop_reason==stop, non-empty, schema valid).
+  wrong_if: Unmodified base model validity rate starts below 0.90 (track delta against base instead).
+  triage: playbooks/triage/T7_eval_drop.md
+  recovery: Inspect decoded rollouts (L0/L2) for skip_special_tokens stripping, broken EOS masking, or shared-token attractors before continuing.
+  evidence: [FACT-DETECTOR-COLLAPSE, FACT-DOMAIN-SFT-CLEANROOM]

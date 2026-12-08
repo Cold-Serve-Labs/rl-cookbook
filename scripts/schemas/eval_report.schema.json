@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://coldservelabs.com/schemas/rl-cookbook/v2/eval_report.schema.json",
+  "title": "RL Cookbook v2 Powered Held-Out Evaluation Report Schema",
+  "description": "Schema for validity-first, per-slice held-out evaluation reports enforcing MDE and CI95 honesty.",
+  "type": "object",
+  "required": [
+    "eval_id",
+    "model_id",
+    "suite",
+    "validity_gate",
+    "slices",
+    "timestamp"
+  ],
+  "properties": {
+    "eval_id": { "type": "string", "minLength": 1 },
+    "model_id": { "type": "string", "minLength": 1 },
+    "baseline_id": { "type": ["string", "null"] },
+    "suite": { "type": "string", "minLength": 1 },
+    "seed": { "type": "integer" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "source_hash": { "type": "string", "pattern": "^[a-f0-9]{12,64}$" },
+    "validity_gate": {
+      "type": "object",
+      "required": ["passed", "valid_rate", "empty_rate", "trunc_rate"],
+      "properties": {
+        "passed": { "type": "boolean" },
+        "valid_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "empty_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "trunc_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "notes": { "type": "string" }
+      }
+    },
+    "slices": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "metric", "n", "K", "score", "is_pilot"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "metric": { "type": "string", "minLength": 1 },
+          "n": { "type": "integer", "minimum": 1 },
+          "K": { "type": "integer", "minimum": 1 },
+          "score": { "type": "number" },
+          "baseline_score": { "type": ["number", "null"] },
+          "delta": { "type": ["number", "null"] },
+          "ci95": {
+            "type": ["array", "null"],
+            "minItems": 2,
+            "maxItems": 2,
+            "items": { "type": "number" }
+          },
+          "mde": { "type": ["number", "null"], "minimum": 0 },
+          "is_pilot": { "type": "boolean" },
+          "confounded": { "type": "boolean", "default": false }
+        }
+      }
+    }
+  },
+  "additionalProperties": true
+}

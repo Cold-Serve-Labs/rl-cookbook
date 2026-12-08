@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://coldservelabs.com/schemas/rl-cookbook/v2/step_trace.schema.json",
+  "title": "RL Cookbook v2 Step Telemetry and Rollout Trace Schema",
+  "description": "Schema for metrics.jsonl step records (4 metric groups: outcome, behavior, optimizer, train-infer consistency) and rollouts.jsonl decoded completion samples.",
+  "oneOf": [
+    { "$ref": "#/$defs/step_metrics" },
+    { "$ref": "#/$defs/rollout_record" }
+  ],
+  "$defs": {
+    "step_metrics": {
+      "type": "object",
+      "description": "One JSONL line in metrics.jsonl capturing a single training step.",
+      "required": ["step"],
+      "not": { "required": ["completion"] },
+      "properties": {
+        "step": { "type": "integer", "minimum": 0 },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "arch": {
+          "type": "string",
+          "enum": ["ALL", "DENSE", "MOE_SHARED", "MOE_NOSHARED", "DELTANET", "LOOPED"]
+        },
+        "obj": {
+          "type": "string",
+          "enum": ["ALL", "SFT", "DISTILL", "DPO", "FTPO", "RLVR", "MULTITURN", "MERGE", "SERVE", "EVAL", "OPS"]
+        },
+        "stage": {
+          "type": "string",
+          "enum": ["ALL", "PREFLIGHT", "DATA", "TRAIN", "MERGE", "SERVE", "EVAL", "DEBUG"]
+        },
+        "mode": {
+          "type": ["string", "null"],
+          "enum": ["standard", "default", "reasoning_efficiency", "tool_use", "thinking_off", null]
+        },
+        "active_groups": { "type": ["integer", "null"], "minimum": 0 },
+        "reward_mean": { "type": ["number", "null"] },
+        "reward_std": { "type": ["number", "null"], "minimum": 0 },
+        "pass_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "loss": { "type": ["number", "null"] },
+        "slop_audit_gap": { "type": ["number", "null"] },
+        "entropy": { "type": ["number", "null"], "minimum": 0 },
+        "response_len_mean": { "type": ["number", "null"], "minimum": 0 },
+        "response_len_p95": { "type": ["number", "null"], "minimum": 0 },
+        "trunc_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "format_valid_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "think_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "loop_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "grad_norm": { "type": ["number", "null"], "minimum": 0 },
+        "clip_frac": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "pg_loss": { "type": ["number", "null"] },
+        "kl_loss": { "type": ["number", "null"] },
+        "kl_div": { "type": ["number", "null"] },
+        "lr": { "type": ["number", "null"], "minimum": 0 },
+        "rel_weight_delta": { "type": ["number", "null"], "minimum": 0 },
+        "offtarget_vocab_energy": { "type": ["number", "null"], "minimum": 0 },
+        "lp_gap_max": { "type": ["number", "null"], "minimum": 0 },
+        "lp_gap_mean": { "type": ["number", "null"], "minimum": 0 },
+        "is_ratio_max": { "type": ["number", "null"], "minimum": 0 },
+        "is_ratio_p99": { "type": ["number", "null"], "minimum": 0 },
+        "proj_kept": { "type": ["number", "null"] }
+      },
+      "additionalProperties": true
+    },
+    "rollout_record": {
+      "type": "object",
+      "description": "One JSONL line in rollouts.jsonl capturing a decoded prompt/completion/reward triple for LOOK inspection.",
+      "required": ["step", "prompt", "completion", "reward"],
+      "properties": {
+        "step": { "type": "integer", "minimum": 0 },
+        "task_id": { "type": "string" },
+        "group_id": { "type": "string" },
+        "prompt": { "type": "string" },
+        "completion": { "type": "string" },
+        "reward": { "type": "number" },
+        "stop_reason": { "type": "string", "enum": ["stop", "length", "error", "unknown"] },
+        "n_tokens": { "type": "integer", "minimum": 0 },
+        "has_think": { "type": "boolean" },
+        "format_valid": { "type": "boolean" }
+      },
+      "additionalProperties": true
+    }
+  }
+}
